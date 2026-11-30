@@ -6,6 +6,11 @@ from unittest import mock
 from aether import circuit_breaker as cb
 
 
+# A fixed Wednesday: _series dates bars on business days only, so "today" must be one. With the wall clock, a
+# weekend run dated "today's bar" on Friday and the check read it as yesterday's (fails every Saturday and Sunday).
+_TODAY = datetime.date(2026, 11, 25)
+
+
 def _series(closes, last_date):
     """Dated bars ending on ``last_date`` (business days, oldest first)."""
     days, d = [], last_date
@@ -49,26 +54,27 @@ class TestCheckUsesTheRightSession(unittest.TestCase):
     def _check(self, series, live):
         with mock.patch.object(cb, "load_spy_history", return_value=series), \
                 mock.patch.object(cb, "load_vxx_prev_close", return_value=None), \
-                mock.patch.object(cb, "is_market_opening_window", return_value=False):
+                mock.patch.object(cb, "is_market_opening_window", return_value=False), \
+                mock.patch.object(cb, "_today_et", return_value=_TODAY.isoformat()):
             return cb.check_systemic_risk(prices={"SPY": live})
 
     def test_a_flat_morning_after_a_drop_is_not_a_capitulation(self):
         # Yesterday fell from 104 to 100; this morning SPY is 101 (+1%). The old code compared 101 with 104
         # (-2.9%) and froze buys.
-        today = datetime.datetime.now(cb.pytz.timezone("America/New_York")).date()
+        today = _TODAY
         yesterday = today - datetime.timedelta(days=1)
         series = _series([104.0] * 14 + [100.0], yesterday)
         self.assertEqual(self._check(series, 101.0), (False, ""))
 
     def test_a_real_drop_this_morning_still_trips_it(self):
-        today = datetime.datetime.now(cb.pytz.timezone("America/New_York")).date()
+        today = _TODAY
         series = _series([100.0] * 15, today - datetime.timedelta(days=1))
         active, reason = self._check(series, 97.5)
         self.assertTrue(active)
         self.assertIn("Single-Day Capitulation (SPY fell -2.50%", reason)
 
     def test_a_bar_dated_today_is_replaced_by_the_live_price(self):
-        today = datetime.datetime.now(cb.pytz.timezone("America/New_York")).date()
+        today = _TODAY
         series = _series([100.0] * 14 + [99.0], today)                       # today's bar already cached
         active, reason = self._check(series, 97.5)                           # vs yesterday's 100: -2.5%
         self.assertTrue(active)
@@ -87,7 +93,7 @@ class TestVxxAndLedger(unittest.TestCase):
 
     def test_a_real_vxx_spike_on_a_morning_run_trips_the_breaker(self):
         # The reviewer's probe: VXX 40.0 (11-20), 30.0 (11-23), live 35.0 = +16.7% vs yesterday (was read as -12.5%).
-        today = datetime.datetime.now(cb.pytz.timezone("America/New_York")).date()
+        today = _TODAY
         y1, y2 = today - datetime.timedelta(days=1), today - datetime.timedelta(days=2)
         ts = {y2.isoformat(): {"4. close": "40.0"}, y1.isoformat(): {"4. close": "30.0"}}
         with mock.patch.object(cb, "VXX_FILE") as f, mock.patch("builtins.open", mock.mock_open(read_data="")),                 mock.patch.object(cb.json, "load", return_value={"Time Series (Daily)": ts}):
@@ -101,7 +107,7 @@ class TestVxxAndLedger(unittest.TestCase):
         self.assertIn("Volatility Capitulation", reason)
 
     def test_the_ledger_records_the_move_against_yesterday(self):
-        today = datetime.datetime.now(cb.pytz.timezone("America/New_York")).date()
+        today = _TODAY
         series = _series([104.0] * 14 + [100.0], today - datetime.timedelta(days=1))
         with mock.patch.object(cb, "load_vxx_prev_close", return_value=None),                 mock.patch.object(cb.ledgers, "TRADE_DNA_FILE", cb.Path(self._tmp()) / "dna.json"):
             cb.log_circuit_breaker_trigger_dna("test", {"positions": {}}, prices={"SPY": 101.0}, _spy_series=series)
