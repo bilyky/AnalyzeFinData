@@ -166,6 +166,9 @@ _last_request = [0.0]
 # the run and use cached copies only, instead of sending hundreds more blocked requests.
 _BLOCK_AFTER_403S = 3
 _consecutive_403 = [0]
+# How the last SEC request ended: "ok", "403", "404", "5xx", "timeout" or "error". Callers use it to tell a missing
+# document (404, final) from a temporary failure (block, server error, timeout) that should be retried later.
+_last_status = [None]
 _blocked = [False]
 # Cache files served past their lifetime because a refresh failed. scan() turns
 # these into a per-row label and one warning, so stale SEC data is never silent.
@@ -200,6 +203,7 @@ def _fetch(url: str, as_text: bool = False):
             r = _http_get(url)
             _last_request[0] = time.time()
             if r.status_code == 403:
+                _last_status[0] = "403"
                 _consecutive_403[0] += 1
                 if _consecutive_403[0] >= _BLOCK_AFTER_403S and not _blocked[0]:
                     _blocked[0] = True
@@ -212,23 +216,34 @@ def _fetch(url: str, as_text: bool = False):
                 return None
             _consecutive_403[0] = 0
             if r.status_code == 404:
+                _last_status[0] = "404"
                 return None
+            if r.status_code >= 500:
+                _last_status[0] = "5xx"
             if r.status_code >= 500 and attempt < _RETRIES:
                 _log.warning(f"EDGAR {r.status_code} for {url}; retrying.")
                 time.sleep(_RETRY_BACKOFF_S * (attempt + 1))
                 continue
             r.raise_for_status()
+            _last_status[0] = "ok"
             return r.text if as_text else r.json()
         except requests.exceptions.Timeout as e:
             if attempt < _RETRIES:
                 time.sleep(_RETRY_BACKOFF_S * (attempt + 1))
                 continue
+            _last_status[0] = "timeout"
             _log.warning(f"EDGAR fetch timed out for {url}: {e}")
             return None
         except Exception as e:
+            _last_status[0] = "error"
             _log.warning(f"EDGAR fetch failed for {url}: {e}")
             return None
     return None
+
+
+def last_fetch_status() -> str | None:
+    """How the last SEC request ended ("ok", "403", "404", "5xx", "timeout", "error"), None before any request."""
+    return _last_status[0]
 
 
 def _get_json(url: str, cache_name: str, ttl_hours: float = _CACHE_TTL_HOURS):

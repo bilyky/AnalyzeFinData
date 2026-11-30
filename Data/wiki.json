@@ -231,6 +231,17 @@
       "Verification: Automatically emails the Retrospective Scorecard directly to your inbox daily."
     ]
   },
+  "earnings_research": {
+      "title": "Earnings Research Data (SEC report dates + AI press-release labels)",
+      "summary": "Research data, not a trading rule. Every past earnings report of our US stocks since 2004 from SEC 8-K item 2.02 filings, and a nightly job that has the AI label each new press release: results beat or miss, guidance raised or lowered, tone. Nothing in the trade run reads it yet; the R&D #98 studies do.",
+      "origin": "R&D #98 (owner 2026-11-24/25): 9 of the 10 missed winners of 2026-10-22 made their biggest move on the first session after a report.",
+      "body": "<p><b>Report dates:</b> <code>python -m aether.earnings_history</code> writes <code>Data/earnings_history.json</code> (filing date, acceptance time in New York time, the first session after the release, the accession). It stops and exits 1 rather than write a partial file when SEC blocks the run.</p><p class=\"mt-2\"><b>Press-release labels:</b> task <code>AETHER_Earnings8K</code> (daily 18:30) fetches each new report's press release and asks the cheap AI tier, with one fixed prompt, for results, guidance and tone. The prompt holds only the release text (no ticker or date, so the model can't answer from memory of the outcome). Rows go to <code>Data/earnings_8k_labels.jsonl</code> with the provider and model.</p>",
+      "config": [
+          "New reports first, then the 2021+ backfill, at most 50 a night to start (the cheap tier is shared with the trade run)",
+          "An SEC block or an AI outage writes nothing, stops the run and exits 1",
+          "Only public SEC documents go to the model"
+      ]
+  },
   "circuit_breaker": {
     "title": "Systemic Crash Circuit Breaker & Elastic Memory",
     "summary": "Enforces a multi-factor systemic risk gate that automatically freezes buying and tightens stop-losses to a tight 1.0x ATR floor during black swans. Features an <b>Elastic Memory</b> restorer to dynamically relax stops back to normal when market panic stabilizes, unless a ratchet raised a stop in the meantime.",

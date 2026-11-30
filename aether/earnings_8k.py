@@ -9,10 +9,17 @@ Records go to Data/earnings_8k_labels.jsonl (ledgers.EARNINGS_8K_LABELS_FILE); t
 are written before any outcome is looked at, and the study (earnings_drift_study.py, Part B) never re-labels: a
 prompt change is a new PROMPT_VERSION, recorded on every row.
 
-Each run labels at most --max reports (the free AI tiers allow a few hundred calls a day): new reports first (filed in
-the last RECENT_DAYS days, newest first), then the backfill sample (filed from BACKFILL_FROM, oldest first). A report
-already labelled "ok" or found to have no press release is done; fetch / AI / parse failures are retried on later runs
-up to MAX_TRIES times. The first AI skip ends the run (no provider: no point fetching more documents).
+Each run labels at most --max reports (the cheap tier is shared with the trade run's exit second opinion and the intel
+steps, so start small): new reports first (filed in the last RECENT_DAYS days, newest first), then the backfill sample
+(filed from BACKFILL_FROM, oldest first). A report labelled "ok" or found to have no press release is done; a missing
+document (404) or an unparsable answer counts as a try, up to MAX_TRIES. An SEC block or an AI outage writes nothing
+and ends the run; a temporary SEC failure (server error, timeout) is written as "fetch_transient" and not counted.
+The command exits 1 when the run stopped that way without labelling anything, so the task audit sees it (#329 review).
+
+No look-ahead through the model's memory (#329 review): the prompt carries only the press-release text, not the ticker
+or the filing date, and every row records the model, so Part B can run its recall check per model. Every row also
+records how the document was picked (pick_rank 2 = an exhibit-99 name, 1 = a press/release/earnings name, 0 = the
+largest other document): #328 registered "exhibit 99.1", so Part B keeps rank 2 and reports the rest apart.
 
 Only public SEC documents are sent to the model: no account or position data.
 
@@ -27,7 +34,7 @@ import json
 import re
 import sys
 
-from aether import ai_buildout, ai_step, earnings_history, ledgers
+from aether import ai_buildout, ai_client, ai_step, earnings_history, ledgers
 from aether.logger import get_logger as _get_logger
 
 _log = _get_logger("earnings_8k")
@@ -37,7 +44,8 @@ TEXT_CHARS = 6000
 RECENT_DAYS = 10
 BACKFILL_FROM = "2021-01-01"
 MAX_TRIES = 3
-DEFAULT_MAX = 150
+DEFAULT_MAX = 50
+COUNTED = {"fetch_failed", "unparsed"}       # failures that use up a try (a block, outage or 5xx/timeout doesn't)
 FINAL = {"ok", "no_exhibit"}
 RESULTS = {"beat", "miss", "inline", "unclear"}
 GUIDANCE = {"raised", "lowered", "maintained", "none", "unclear"}
@@ -57,6 +65,12 @@ _HINT = re.compile(r"press|release|earn|result", re.I)
 
 def pick_exhibit(items: list, primary: str | None) -> str | None:
     """The press-release document among a filing's files (EDGAR index.json 'item' list), or None."""
+    picked = pick_exhibit_ranked(items, primary)
+    return picked[0] if picked else None
+
+
+def pick_exhibit_ranked(items: list, primary: str | None) -> tuple | None:
+    """(name, rank): rank 2 = an exhibit-99 name, 1 = a press/release/earnings name, 0 = the largest other document."""
     cands = []
     for it in items or []:
         name = it.get("name") or ""
@@ -74,7 +88,7 @@ def pick_exhibit(items: list, primary: str | None) -> str | None:
     if not cands:
         return None
     rank, size, name = max(cands)
-    return name if rank > 0 or size > 0 else None
+    return (name, rank) if rank > 0 or size > 0 else None
 
 
 def html_to_text(raw: str) -> str:
@@ -122,7 +136,7 @@ def progress(records: list) -> tuple[set, dict]:
             continue
         if r.get("status") in FINAL:
             done.add(r.get("accession"))
-        else:
+        elif r.get("status") in COUNTED:
             tries[r.get("accession")] = tries.get(r.get("accession"), 0) + 1
     return done, tries
 
@@ -155,28 +169,45 @@ def label_one(sym: str, cik: int, ev: dict, ask=None) -> dict:
     try:
         idx = ai_buildout.filing_index(cik, ev["accession"])
         if idx is None:
-            return {**rec, "status": "fetch_failed", "detail": "index"}
-        doc = pick_exhibit(((idx.get("directory") or {}).get("item")) or [], ev.get("primary_doc"))
-        if not doc:
+            return {**rec, "status": _fetch_failure(), "detail": "index"}
+        picked = pick_exhibit_ranked(((idx.get("directory") or {}).get("item")) or [], ev.get("primary_doc"))
+        if not picked:
             return {**rec, "status": "no_exhibit"}
+        doc, rank = picked
+        rec.update(doc=doc, pick_rank=rank)
         raw = ai_buildout.filing_document(cik, ev["accession"], doc)
         if raw is None:
-            return {**rec, "status": "fetch_failed", "detail": doc}
+            return {**rec, "status": _fetch_failure(), "detail": doc}
         text = html_to_text(raw)[:TEXT_CHARS]
-        rec.update(doc=doc, chars=len(text))
+        rec.update(chars=len(text))
         if len(text) < 200:
             return {**rec, "status": "no_exhibit", "detail": "too little text"}
         ask = ask or (lambda s, u: ai_step.run("earnings_8k_label", s, u, tier="cheap", max_tokens=200,
                                                temperature=0.0, notify_on_skip=False))
-        res = ask(SYSTEM, f"Company ticker: {sym}. Filed {ev.get('filed')}.\n\n{text}")
+        res = ask(SYSTEM, text)            # the text only: no ticker or date to recall the outcome from
         if res.text is None:
             return {**rec, "status": "ai_skipped", "detail": (res.skipped or "")[:200]}
+        rec.update(provider=res.provider, model=_model(res.provider))
         lab = parse_label(res.text)
         if lab is None:
-            return {**rec, "status": "unparsed", "provider": res.provider, "detail": res.text[:200]}
-        return {**rec, **lab, "status": "ok", "provider": res.provider}
+            return {**rec, "status": "unparsed", "detail": res.text[:200]}
+        return {**rec, **lab, "status": "ok"}
     except Exception as e:   # one bad filing must not stop the run
         return {**rec, "status": "fetch_failed", "detail": f"{type(e).__name__}: {e}"[:200]}
+
+
+def _fetch_failure() -> str:
+    """The status for a document SEC didn't return: a block or a temporary failure is not the document's fault."""
+    if ai_buildout.sec_blocked():
+        return "sec_blocked"
+    return "fetch_failed" if ai_buildout.last_fetch_status() == "404" else "fetch_transient"
+
+
+def _model(provider: str | None) -> str | None:
+    try:
+        return (ai_client.configured_providers().get(provider) or {}).get("model")
+    except Exception:
+        return None
 
 
 def run(max_n: int = DEFAULT_MAX, refresh_history: bool = False, today: str | None = None, ask=None) -> dict:
@@ -187,16 +218,21 @@ def run(max_n: int = DEFAULT_MAX, refresh_history: bool = False, today: str | No
     if not st.get("symbols_with_reports"):
         return {"labelled": 0, "note": "no earnings history (run python -m aether.earnings_history)"}
     todo = due(history, read_records(), today or datetime.date.today().isoformat())
-    counts, written = {}, 0
+    counts, written, stopped = {}, 0, None
     for sym, cik, ev in todo[:max_n]:
+        if ai_buildout.sec_blocked():
+            stopped = "sec_blocked"
+            break
         rec = label_one(sym, cik, ev, ask)
+        if rec["status"] in ("sec_blocked", "ai_skipped"):      # nothing learned about this report: write nothing
+            stopped = rec["status"]
+            _log.warning(f"earnings 8-K labels: {rec['status']} ({rec.get('detail', '')}); stopping this run.")
+            break
         ledgers.append_jsonl(ledgers.EARNINGS_8K_LABELS_FILE, [rec])
         written += 1
         counts[rec["status"]] = counts.get(rec["status"], 0) + 1
-        if rec["status"] == "ai_skipped":
-            _log.warning(f"earnings 8-K labels: AI unavailable ({rec.get('detail')}); stopping this run.")
-            break
-    out = {"due": len(todo), "written": written, "by_status": counts, "history_complete": st.get("complete")}
+    out = {"due": len(todo), "written": written, "by_status": counts, "stopped": stopped,
+           "history_complete": st.get("complete")}
     _log.info(f"earnings 8-K labels: {out}")
     return out
 
@@ -208,7 +244,7 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     out = run(a.max, a.refresh_history)
     sys.stdout.write(json.dumps(out, indent=1) + "\n")
-    return 0
+    return 1 if out.get("stopped") and not out.get("by_status", {}).get("ok") else 0
 
 
 if __name__ == "__main__":

@@ -92,6 +92,12 @@ The AI only advises; it never gates a trade. Every caller catches a failure and 
 *   **Visibility.** Every success logs `AI call ok` with tier, provider, model, ms and input/output size; every failure logs a warning. Preflight's `AI Providers (advisory)` check (WARN, never blocks the run) needs at least one usable provider per tier and checks that each endpoint host resolves. That check would have caught the misspelled `openrpouter.ai` host that stopped every AI call on PROD from 2026-09-24 to 2026-10-05.
 *   **Choosing providers.** With `AETHER_AI_CAPTURE=<file>` set, each request is appended to a JSONL file (it holds position data: keep it local). `scripts/diagnostics/ai_provider_bakeoff.py` runs those prompts through several providers and writes the answers side by side.
 
+### G. Earnings Research Data (`aether/earnings_history.py`, `aether/earnings_8k.py`, R&D #98)
+Research data only: nothing in the trade run reads it.
+
+*   **Report dates.** `python -m aether.earnings_history` builds `Data/earnings_history.json` from SEC 8-K item 2.02 filings (accession, acceptance time in New York time, the first session after the release). It reports SEC blocks, expired cache and missing pages and exits 1 instead of writing a partial file.
+*   **Press-release labels.** Task `AETHER_Earnings8K` (`scripts/monitoring/earnings_8k_labels.py`) fetches each new report's press release and asks the `cheap` AI tier, with one fixed prompt (`PROMPT_VERSION`), for results (beat / miss / inline / unclear), guidance (raised / lowered / maintained / none / unclear) and tone (-2..2). Output: `Data/earnings_8k_labels.jsonl` (its only writer), one row per report with the provider, the model and how the document was picked. The prompt holds only the release text, no ticker or date. An SEC block or AI outage writes nothing and exits 1. Used by the R&D #98 Part B study.
+
 ---
 
 ## 🧱 3. System Resilience & Headless Safety Gates
