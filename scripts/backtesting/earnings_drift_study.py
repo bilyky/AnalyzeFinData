@@ -32,6 +32,13 @@ PART B — READING THE RELEASE (registered now, run later)
   guidance raised vs lowered, difference in 20-session excess return after d, per-date differences, Newey-West t
   lag 19, halves 2021-2023 / 2024-on. LABEL_ADDS if t >= 2 in both halves with the same sign; otherwise
   INCONCLUSIVE. A pass justifies a proposal only (an AI-read catalyst card), never live wiring.
+  Amendment 2026-11-29, before any label exists (#329 review), disclosed as a change to the registered rules:
+  the prompt carries only the release text, not the ticker or the date (no anchor for the model's memory of what
+  happened next); the primary sample is the reports whose document was picked by an exhibit-99 name (pick_rank 2,
+  as registered), with the other picks reported apart; labels are analysed per model (each row records it); and a
+  recall check runs first: the same model, given no text, is asked whether the stock rose or fell in the 20
+  sessions after "TICKER's report filed DATE". If its hit rate beats 50% with a one-sided p < 0.05 on the sample,
+  only reports filed after that model's training cutoff are judged.
 
 NOT MEASURED / BIASES
   Today's symbol list; foreign filers absent; acceptance time can be later than the release (a pre-open release
