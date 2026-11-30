@@ -1916,6 +1916,75 @@ def position_lots(tokens, symbol, account_key, env="sandbox") -> list:
     return _walk(resp, "PositionLot")
 
 
+def get_orders(tokens, env=None):
+    if env is None:
+        env = tokens.get("env", "sandbox")
+    ck, cs, _, _ = _load_config(env)
+    return pyetrade.ETradeOrder(ck, cs, tokens["oauth_token"], tokens["oauth_token_secret"], dev=(env == "sandbox"))
+
+
+def _et_time(ms) -> str | None:
+    """E*TRADE epoch milliseconds -> 'YYYY-MM-DD HH:MM' in New York time, None when missing."""
+    try:
+        ms = float(ms)
+    except (TypeError, ValueError):
+        return None
+    if ms <= 0:
+        return None
+    return datetime.datetime.fromtimestamp(ms / 1000, ZoneInfo("America/New_York")).strftime("%Y-%m-%d %H:%M")
+
+
+def normalize_orders(resp) -> list[dict]:
+    """Flat rows, one per order leg, from a list_orders response. Pure.
+
+    ``executed`` and ``avg_price`` are kept only when shares were filled: the broker fills those fields
+    with unrelated values on expired and cancelled orders (seen 2026-11-30)."""
+    rows = []
+    for order in _walk(resp, "Order"):
+        for d in order.get("OrderDetail") or []:
+            for leg in d.get("Instrument") or []:
+                filled = float(leg.get("filledQuantity") or 0)
+                rows.append({
+                    "order_id": order.get("orderId"),
+                    "placed": _et_time(d.get("placedTime")),
+                    "status": d.get("status"),
+                    "action": leg.get("orderAction"),
+                    "symbol": (leg.get("Product") or {}).get("symbol"),
+                    "security_type": (leg.get("Product") or {}).get("securityType"),
+                    "ordered": float(leg.get("orderedQuantity") or 0),
+                    "filled": filled,
+                    "avg_price": float(leg["averageExecutionPrice"]) if filled and leg.get("averageExecutionPrice") else None,
+                    "price_type": d.get("priceType"),
+                    "limit": float(d["limitPrice"]) if d.get("limitPrice") else None,
+                    "term": d.get("orderTerm"),
+                    "executed": _et_time(d.get("executedTime")) if filled else None,
+                })
+    return rows
+
+
+def list_orders(tokens, account_key, from_date=None, to_date=None, status=None, env="sandbox",
+                max_pages: int = 10) -> list[dict]:
+    """One account's orders as normalize_orders rows, newest first. Read-only (GET .../orders).
+
+    from_date / to_date: datetime.date or datetime (the broker wants both or neither). status: OPEN,
+    EXECUTED, CANCELLED, EXPIRED, ... Follows the response's marker up to max_pages pages of 100."""
+    def _dt(x):
+        if x is None or isinstance(x, datetime.datetime):
+            return x
+        return datetime.datetime(x.year, x.month, x.day)
+    if (from_date is None) != (to_date is None):
+        raise ValueError("list_orders: give both from_date and to_date, or neither")
+    api, rows, marker = get_orders(tokens, env), [], None
+    for _ in range(max_pages):
+        resp = api.list_orders(account_key, marker=marker, count=100, status=status,
+                               from_date=_dt(from_date), to_date=_dt(to_date), resp_format="json")
+        rows += normalize_orders(resp)
+        marker = ((resp or {}).get("OrdersResponse") or {}).get("marker")
+        if not marker:
+            break
+    return rows
+
+
 def _last_trade(container, key="All") -> float:
     """lastTrade out of an E*TRADE quote node as a float, 0.0 if missing/blank.
 

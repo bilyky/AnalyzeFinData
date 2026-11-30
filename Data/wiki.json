@@ -499,6 +499,17 @@
       "Never places an order and writes nothing"
     ]
   },
+  "order_check": {
+    "title": "Order Check",
+    "summary": "A read-only list of the broker's recent orders in every listed E*TRADE account: what was placed, filled, cancelled or expired, with the limit and the fill price. Answers \"did the step or the sale actually happen?\" from the broker instead of from memory.",
+    "origin": "OceanView check 2026-11-30: a planned buy was unrecorded and sell orders ended the day unfilled unnoticed; the E*TRADE client's order list was a stub.",
+    "body": "<p><code>scripts/monitoring/etrade_orders.py</code> reads each account's orders through the E*TRADE client (one GET per page, the shared token, no login) and prints them newest first, in New York time. An order that ended without a fill says so with its limit, so a sell limit set above the market shows up the same evening. Accounts are shown by their last 4 digits. Placing and cancelling orders stay unimplemented.</p>",
+    "config": [
+      "python scripts/monitoring/etrade_orders.py [--days 10] [--status EXPIRED] [--json]",
+      "ETradeClient(...).orders.list(account_id_key, from_date, to_date, status) for code",
+      "Never places, changes or cancels an order and writes nothing"
+    ]
+  },
   "rule_shadow": {
     "title": "Buy Rules in Shadow",
     "summary": "A rule that passed its study runs in shadow before it is wired: for every buy, the log records what the rule would have done, and a scorer later compares the names it would have held back with the ones it admitted. No decision changes.",
