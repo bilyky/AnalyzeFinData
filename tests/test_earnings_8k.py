@@ -64,6 +64,16 @@ class TestQueue(unittest.TestCase):
                [{"accession": "a2", "status": "fetch_failed", "prompt_version": k8.PROMPT_VERSION}] * k8.MAX_TRIES
         self.assertEqual(k8.progress(recs), (set(), {"a2": k8.MAX_TRIES}))
 
+    def test_transient_failures_go_last_and_stop_at_the_cap(self):
+        ev = lambda a, f: {"accession": a, "filed": f, "first_session": f}   # noqa: E731
+        hist = {"symbols": {"AAA": {"cik": 1, "events": [ev("t1", "2022-01-05"), ev("u1", "2022-02-05"),
+                                                         ev("u2", "2022-03-05"), ev("cap", "2021-06-05")]}}}
+        tr = lambda a, n: [{"accession": a, "status": "fetch_transient", "prompt_version": k8.PROMPT_VERSION}] * n  # noqa: E731
+        recs = tr("t1", 1) + tr("cap", k8.MAX_TRANSIENT)
+        got = [e["accession"] for _s, _c, e in k8.due(hist, recs, "2026-11-25")]
+        self.assertEqual(got, ["u1", "u2", "t1"])            # untried first (oldest first), then the failing one; cap gone
+        self.assertEqual(k8.transient_tries(recs), {"t1": 1, "cap": k8.MAX_TRANSIENT})
+
 
 class TestLabelOne(unittest.TestCase):
     def _run(self, idx=None, doc=TEXT, answer='{"results":"beat","guidance":"raised","tone":1}', skipped=None,

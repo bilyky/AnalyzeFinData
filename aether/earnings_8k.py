@@ -14,6 +14,8 @@ steps, so start small): new reports first (filed in the last RECENT_DAYS days, n
 (filed from BACKFILL_FROM, oldest first). A report labelled "ok" or found to have no press release is done; a missing
 document (404) or an unparsable answer counts as a try, up to MAX_TRIES. An SEC block or an AI outage writes nothing
 and ends the run; a temporary SEC failure (server error, timeout) is written as "fetch_transient" and not counted.
+A report with transient failures goes after the untried ones and stops after MAX_TRANSIENT of them, so a document that
+fails the same way every night can't hold the front of the queue (#329 re-review).
 The command exits 1 when the run stopped that way without labelling anything, so the task audit sees it (#329 review).
 
 No look-ahead through the model's memory (#329 review): the prompt carries only the press-release text, not the ticker
@@ -44,6 +46,7 @@ TEXT_CHARS = 6000
 RECENT_DAYS = 10
 BACKFILL_FROM = "2021-01-01"
 MAX_TRIES = 3
+MAX_TRANSIENT = 10                           # transient failures before a report is left out
 DEFAULT_MAX = 50
 COUNTED = {"fetch_failed", "unparsed"}       # failures that use up a try (a block, outage or 5xx/timeout doesn't)
 FINAL = {"ok", "no_exhibit"}
@@ -141,15 +144,26 @@ def progress(records: list) -> tuple[set, dict]:
     return done, tries
 
 
+def transient_tries(records: list) -> dict:
+    """{accession: fetch_transient rows} for the current PROMPT_VERSION."""
+    out = {}
+    for r in records:
+        if r.get("prompt_version") == PROMPT_VERSION and r.get("status") == "fetch_transient":
+            out[r.get("accession")] = out.get(r.get("accession"), 0) + 1
+    return out
+
+
 def due(history: dict, records: list, today: str) -> list:
-    """(symbol, cik, event) to label this run, in order: recent reports newest first, then the backfill oldest first."""
+    """(symbol, cik, event) to label this run, in order: recent reports newest first, then the backfill oldest first.
+    Within each group, reports with transient failures come after the rest; MAX_TRANSIENT of them leaves one out."""
     done, tries = progress(records)
+    transient = transient_tries(records)
     recent_from = (datetime.date.fromisoformat(today) - datetime.timedelta(days=RECENT_DAYS)).isoformat()
     recent, backfill = [], []
     for sym, v in (history.get("symbols") or {}).items():
         for ev in v.get("events", []):
             acc = ev.get("accession")
-            if not acc or acc in done or tries.get(acc, 0) >= MAX_TRIES:
+            if not acc or acc in done or tries.get(acc, 0) >= MAX_TRIES or transient.get(acc, 0) >= MAX_TRANSIENT:
                 continue
             row = (sym, v["cik"], ev)
             if ev["filed"] >= recent_from:
@@ -158,6 +172,8 @@ def due(history: dict, records: list, today: str) -> list:
                 backfill.append(row)
     recent.sort(key=lambda r: r[2]["filed"], reverse=True)
     backfill.sort(key=lambda r: (r[2]["filed"], r[0]))
+    recent.sort(key=lambda r: transient.get(r[2]["accession"], 0) > 0)          # stable: order kept within each part
+    backfill.sort(key=lambda r: transient.get(r[2]["accession"], 0) > 0)
     return recent + backfill
 
 
