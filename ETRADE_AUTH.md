@@ -74,6 +74,9 @@ machine's only job is to keep a *human-created* session warm during the day.
    A sustained streak means the saved session is dead or the IP is being watched, so only a
    human re-auth should revive the automated path. The breaker clears **only on a successful login**. It
    cannot be bypassed by a retry loop or a second process.
+   A request-token call that fails on a network error (`ConnectionError`, timeout) is **not** counted:
+   no login was tried, so the pre-armed count is put back (2026-11-29: an outage's network error was a
+   strike). The hard-block error is logged once per process.
 4. **Never hammer after a failure.** One failed automated re-auth = back off. Repeated failures = the
    IP is likely being watched; stop and re-auth manually from a **clean context**.
 5. **If you suspect a ban, stop all automated E*TRADE contact and let the IP cool** (hours). Then do a
@@ -181,6 +184,10 @@ breaker.
 - On ET Saturdays and Sundays nothing scheduled logs in. Preflight only renews and reports
   `WAIVED`. The watchdog calls `scheduled_reauth(..., weekend_mint=False)`, which only renews and
   returns `reason=weekend`.
+- The automated step inside `get_tokens(env, allow_browser=False)` (data reads such as the morning
+  briefing's account read) doesn't log in on an ET weekend either; it logs "ET weekend: no automated
+  login" once per process and returns `None`. On 2026-11-28/29 the weekend briefings' logins made 2 of
+  the 3 failures that blocked automation.
 - Monday's token comes from the first run after midnight ET on Monday: Sunday's 21:30 PT preflight,
   or the watchdog.
 - You can still log in by hand on a weekend (`aether etrade-login` or the web re-auth button). If

@@ -437,6 +437,15 @@ def main() -> int:
         return 1
 
     new_exp = _decode_exp(new_session.get("jwttoken") or "")
+    if exp and (new_exp is None or new_exp <= exp):
+        # The browser profile was still logged in, so the app handed back the token it already had:
+        # nothing was renewed and the old expiry stands (the login skips the form in that case).
+        _log.error("Re-auth returned the same token (exp=%s UTC, not later than %s): the Chrome profile is "
+                   "still logged in, so no new token was issued.",
+                   new_exp.isoformat() if new_exp else "unknown", exp.isoformat())
+        _notify_manual_reauth("the Chrome profile was still logged in, so no new token was issued; log in "
+                              "through the System page button")
+        return 1
     _log.info("Re-auth OK — new sessionToken exp=%s UTC; probe=valid.",
               new_exp.isoformat() if new_exp else "unknown")
     return 0
