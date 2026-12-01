@@ -49,6 +49,9 @@ REPORTED, NOT JUDGED
 
 NOT MEASURED / BIASES
   Today's symbol list (survivorship; the same-period base removes the average drift, not the selection);
+  price-only bars, so a dividend ex-date is a loss (a high-yield name can show a weekday or month "pattern");
+  the $5 floor reads split-adjusted closes, so an old penny stock after reverse splits passes it (#337 review);
+  stock minus SPY is not beta-adjusted, so market moves x (beta - 1) are shared by many stocks on the same dates;
   close-to-close entry (a market-on-close order), no slippage beyond COST_PCT; a Student-t p on small samples
   of fat-tailed returns; 59 tests per stock x ~600 stocks, so BH is strict for low-frequency patterns.
 
@@ -325,6 +328,8 @@ def main(argv=None) -> int:
             earn = json.load(f).get("symbols", {})
     except (OSError, ValueError):
         earn = {}
+    if not earn:
+        sys.stderr.write("WARNING: no Data/earnings_history.json: the earn_up / earn_down tests are left out\n")
     symbols = sorted(os.path.basename(p)[:-len("_daily.json")] for p in glob.glob(os.path.join(ohlcv_dir, "*_daily.json")))
     symbols = [s for s in symbols if s != "SPY" and not instruments.is_excluded(s)]
     if a.max_symbols:
@@ -355,7 +360,7 @@ def main(argv=None) -> int:
         f["discovered"] += 1
         f["confirmed"] += k in res["confirmed"]
     rep = {"run_at": datetime.datetime.now().isoformat(timespec="seconds"), "as_of": as_of,
-           "windows": {"discover": DISCOVER, "confirm": [CONFIRM_START, as_of]}, "symbols": len(per_sym),
+           "windows": {"discover": DISCOVER, "confirm": [CONFIRM_START, as_of]}, "symbols": len(per_sym), "earnings_symbols": len(earn),
            "smoke_test": bool(a.max_symbols),
            "rule": {"min_discover": MIN_DISCOVER, "bh_q": BH_Q, "min_confirm": MIN_CONFIRM, "confirm_p": CONFIRM_P,
                     "cost_pct": COST_PCT, "horizons": HORIZONS},

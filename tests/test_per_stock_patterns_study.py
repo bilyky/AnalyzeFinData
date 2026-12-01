@@ -1,7 +1,10 @@
 """R&D #127 per-stock patterns: the t p-value, events, windows, the same-window base, the decision and verdict."""
+import datetime
 import os
+import random
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts", "backtesting"))
 import per_stock_patterns_study as ps  # noqa: E402
@@ -78,6 +81,39 @@ class TestWindows(unittest.TestCase):
         outs, days = ps.window_outcomes(b, x, [0, 2], 1, "2010-01-01", "2010-12-31")
         self.assertEqual(outs, [0.0, 0.0])
         self.assertEqual(days, ["2010-01-27", "2010-01-29"])
+
+    def test_thinning_and_same_window_base(self):
+        days = [f"2010-02-{d:02d}" for d in range(1, 13)] + [f"2021-03-{d:02d}" for d in range(1, 9)]
+        b = bars(days, [10] * len(days))
+        x = [1.0] * 12 + [5.0] * 8                    # the other window's level must not leak into this base
+        x[2] = 4.0
+        outs, ds = ps.window_outcomes(b, x, [0, 1, 2, 4], 3, "2010-01-01", "2019-12-31")
+        base = sum(x[t] for t in range(9)) / 9        # entries 0..8: exit t+3 still inside the window
+        self.assertEqual(ds, [days[0], days[4]])     # events 1 and 2 are fewer than 3 sessions after 0
+        self.assertAlmostEqual(outs[0], x[0] - base)
+        self.assertAlmostEqual(outs[1], x[4] - base)
+
+    def test_rsi_series_reads_no_future_bar(self):
+        rng = random.Random(1)
+        days = [(datetime.date(2010, 1, 1) + datetime.timedelta(days=k)).isoformat() for k in range(200)]
+        closes = [100.0]
+        for _ in range(199):
+            closes.append(closes[-1] * (1 + rng.uniform(-0.03, 0.03)))
+        seen = []
+
+        def spy_score(ts, date_str):                  # record what the live scorer is given for each bar
+            seen.append((date_str, max(ts), len(ts)))
+            return 0.0
+        with mock.patch.object(ps.scoring, "rsi_divergence_score", side_effect=spy_score):
+            out = ps.rsi_series(bars(days, closes))
+        self.assertEqual(len(out), len(days))
+        self.assertEqual(len(seen), len(days) - ps.RSI_BARS + 1)
+        for k, (date_str, last, n) in enumerate(seen):
+            t = ps.RSI_BARS - 1 + k
+            self.assertEqual(date_str, days[t])       # scored as of bar t, stored at t
+            self.assertEqual(last, days[t])           # no bar after t is passed in
+            self.assertEqual(n, ps.RSI_BARS)
+        self.assertTrue(any(ps.rsi_series(bars(days, closes))))   # the real scorer fires on this fixture
 
     def test_excess_vs_spy(self):
         b = bars(DAYS, [10, 11, 11, 11, 11, 11])
