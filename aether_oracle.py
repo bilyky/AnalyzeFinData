@@ -12,7 +12,7 @@ import html
 
 import ai_portfolio_game
 import data_api
-from aether import buy_specs, drop_risk, earnings_calendar, margin_watch, pick_eval, pick_lists, risk_utils, rule_shadow, sell_rules
+from aether import buy_specs, drop_risk, earnings_calendar, margin_watch, patterns, pick_eval, pick_lists, risk_utils, rule_shadow, sell_rules
 from aether.config import CFG
 from aether.risk_utils import calculate_atr, is_elite_breakout_candidate
 from aether_logger import get_logger as _get_logger
@@ -474,20 +474,60 @@ def margin_section(accts_data=None) -> str:
         return ""
 
 
+RUBBER_BAND_FUNDS = ("SPY", "QQQ")
+# R&D #138 (1999-2026): the day after the 3rd red close beat a normal day by this much on average
+RUBBER_BAND_STUDY = {"SPY": "+0.17% (t 2.6, n 361)", "QQQ": "+0.38% (t 3.2, n 348)"}
+
+
+def rubber_band_section() -> str:
+    """R&D #138 in shadow: log whether SPY / QQQ's last close was the 3rd red close in a row, and show a short note
+    on the days it was. No order, no advice to trade; the log is scored before any money follows it. Never raises."""
+    try:
+        entries, fired, series = [], [], {}
+        for sym in RUBBER_BAND_FUNDS:
+            dates, _h, _l, closes = risk_utils._load_ohlcv_bars(sym)
+            if len(closes) < 4:
+                continue
+            streak = patterns.red_close_streak(closes)
+            hit = patterns.rubber_band_day(closes)
+            entries.append(rule_shadow.record_signal(sym, dates[-1], closes[-1], streak, hit))
+            series[sym] = dict(zip(dates, closes, strict=True))
+            if hit:
+                fired.append((sym, dates[-1]))
+        rule_shadow.log(entries)
+        if not fired:
+            return ""
+        track = rule_shadow.score_signals(rule_shadow.read(), series)
+        rows = []
+        for sym, day in fired:
+            t = (track.get(sym) or {}).get("fired") or {}
+            so_far = (f"shadow so far: {t['n']} day(s), next day {t['mean'] * 100:+.2f}% on average"
+                      if t.get("n") else "shadow so far: no scored days yet")
+            rows.append(f"<li><b>{html.escape(sym)}</b> closed red 3 days in a row ({html.escape(day)}). In 1999-2026 the "
+                        f"next day beat a normal day by {RUBBER_BAND_STUDY[sym]}; {so_far}.</li>")
+        return ("<div style='font-size: 12px; color: #8b949e; padding: 8px 2px; border-top: 1px solid #30363d;'>"
+                "<b>Rubber band (R&amp;D #138, shadow, no action):</b><ul style='margin: 4px 0;'>" + "".join(rows) +
+                "</ul>The study traded at that close; a buy at today's open was not tested. Tracked here before any "
+                "money follows it.</div>")
+    except Exception as e:
+        _oracle_log.warning(f"[Rubber band] skipped: {e}")
+        return ""
+
+
 def run_oracle_advisory():
     """Main entry point to fetch and compile the Oracle advisory report."""
     try:
         data = _read_accounts()                 # one broker read, shared by the audit and the margin watch
         if data is None:                        # the read failed: no second attempt, no advice
-            return _unavailable_html()
+            return _unavailable_html() + rubber_band_section()
         acct = get_oracle_account(data)
         if acct is None:
-            return _unavailable_html() + margin_section(data)
+            return _unavailable_html() + margin_section(data) + rubber_band_section()
         sells, holds = audit_oracle_portfolio(acct)
         held_back = []
         buys = get_oracle_buy_candidates(acct, held_back)
         pick_eval.log_picks(pick_lists.ORACLE_BUYS, buys[:3])    # what the email shows
-        return generate_oracle_html(acct, sells, holds, buys, held_back) + margin_section(data)
+        return generate_oracle_html(acct, sells, holds, buys, held_back) + margin_section(data) + rubber_band_section()
     except Exception as e:
         _oracle_log.error("Fatal failure running AETHER Oracle advisory", exc_info=True)
         return f"<div style='color:#ff7b72; padding:20px; border:1px solid #f85149; background:#1c1313;'>AETHER Oracle Advisory failed to run today: {e}</div>"
