@@ -32,6 +32,22 @@ REPORTED, NOT JUDGED
   each buy's entry vs the drawdown low (how late), next-open fills instead of closes, DEEP 7% and 15%, any_green,
   SPY above / below its 200-day mean at each signal, and the three eras of the owner's 2026-11-17 rule.
 
+PART B (owner 2026-12-02, after Part A's NO_EDGE: "lets test 7% if that works then reduce to 5% and try again").
+Registered before any Part B run (`--part b`). It changes ONE thing: how "deep" is measured.
+  depth_at="low"  the buy needs the LOWEST close since the sale (the days in cash, up to and including the buy day)
+                  to be at least DEEP under its own 252-session high, instead of the buy-day close. So a 2nd green
+                  day after the bottom still counts once the drop was deep (2026-04-01: low 9.1% under, close 5.8%).
+  depth_at="sell" the same lowest close since the sale, measured against the SALE close instead of the 252-session
+                  high (owner, same day: "maybe from selling point (check both)").
+  Each reference (low, sell) is run in stages on its own:
+  Stage 1: DEEP = 7%, judged by the same decide() on the same halves and placebos.
+  Stage 2: DEEP = 5%, run ONLY if stage 1 is not NO_EDGE, by the same rule. If stage 1 is NO_EDGE, stage 2 is
+           NOT_RUN and the verdict is stage 1's.
+  Part B verdict, per reference: the smallest DEEP that passes, with its verdict (e.g. DEFENSIVE@5%), else NO_EDGE.
+  Several looks at the same data (A, then B's 7%, then maybe 5%): a pass here is weaker evidence than a first-look
+  pass, and any pass goes to PROD shadow (alert only) before money follows it.
+  Reported, not judged: the one-year line the owner asked about (2025-11-24 to the last bar), with its trades.
+
 NOT MEASURED / BIASES
   One index, one market (the US recovered from every drawdown in this sample); no taxes (each sale realizes a gain
   or loss; outside an IRA that cost is real); no dividends in either leg (the cache is price-only, so holding SPY is
@@ -68,12 +84,18 @@ SEED = 137
 PCTL = 0.95
 
 
-def signals(c: list, deep: float | None) -> list:
-    """Position (1 invested / 0 cash) held at the END of each day i, from closes c. deep=None: any_green.
-    Starts invested. The switch happens at the close of the signal day."""
-    pos, red, green, out = 1, 0, 0, []
-    for i in range(len(c)):
-        if i > 0:
+def signals(c: list, deep: float | None, depth_at: str = "close", start: int = 0) -> list:
+    """Position (1 invested / 0 cash) held at the END of each day i >= start, from closes c. deep=None: any_green.
+    Starts invested at `start` (earlier bars only feed the 252-session high). The switch happens at the close of the
+    signal day. depth_at: "close" (Part A: the buy-day close vs its high) or "low" (Part B: the lowest close/high
+    ratio since the sale, including the buy day)."""
+    pos, red, green, out, low, low_px, sold_at = 1, 0, 0, [], None, None, None
+    for i in range(start, len(c)):
+        hi = max(c[max(0, i - LOOKBACK + 1):i + 1])
+        if pos == 0:
+            low = c[i] / hi if low is None else min(low, c[i] / hi)
+            low_px = c[i] if low_px is None else min(low_px, c[i])
+        if i > start:
             if c[i] < c[i - 1]:
                 red, green = red + 1, 0
             elif c[i] > c[i - 1]:
@@ -81,10 +103,10 @@ def signals(c: list, deep: float | None) -> list:
             else:
                 red, green = 0, 0
         if pos == 1 and red >= RED_N:
-            pos, red, green = 0, 0, 0
+            pos, red, green, low, low_px, sold_at = 0, 0, 0, None, None, c[i]
         elif pos == 0 and green >= GREEN_N:
-            hi = max(c[max(0, i - LOOKBACK + 1):i + 1])
-            if deep is None or c[i] <= hi * (1 - deep):
+            ratio = {"close": c[i] / hi, "low": low, "sell": (low_px / sold_at) if sold_at else 1.0}[depth_at]
+            if deep is None or ratio <= 1 - deep:
                 pos, red, green = 1, 0, 0
         out.append(pos)
     return out
@@ -185,8 +207,8 @@ def switch_log(days, c, pos, above200) -> list:
     return out
 
 
-def run_half(days, c, o, deep, rng, above200):
-    pos = signals(c, deep)
+def run_half(days, c, o, deep, rng, above200, depth_at="close"):
+    pos = signals(c, deep, depth_at)
     rule = metrics(equity(c, pos), days)
     hold = metrics(equity(c, [1] * len(c), cost=0.0), days)
     pl = [metrics(equity(c, placebo(pos, rng)), days) for _ in range(N_PLACEBO)]
@@ -208,7 +230,10 @@ def _mean(xs):
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.strip().split("\n")[0])
-    ap.parse_args(argv)
+    ap.add_argument("--part", choices=("a", "b"), default="a")
+    args = ap.parse_args(argv)
+    if args.part == "b":
+        return main_b()
     with open(os.path.join(paths.ohlcv_dir(), "SPY_daily.json"), encoding="utf-8") as f:
         b = pw.bars_from_series(json.load(f)["Time Series (Daily)"])
     days, c, o = b["days"], b["c"], b["o"]
@@ -235,6 +260,70 @@ def main(argv=None) -> int:
     sys.stdout.write(json.dumps({"bars": rep["bars"], "verdict": rep["verdict"], "halves": short,
                                  "reported": rep["reported"]}, indent=1) + "\n")
     out = os.path.join(paths.data_dir(), f"red_green_timing_study_{datetime.date.today().isoformat()}.json")
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump(rep, f, indent=1)
+    sys.stdout.write(f"wrote {out}\n")
+    return 0
+
+
+DEEP_B = (0.07, 0.05)
+REFS_B = ("low", "sell")
+
+
+def decide_b(stages: dict) -> str:
+    """stages: {deep: verdict}. The smallest deep that passes, with its verdict; else NO_EDGE."""
+    passing = [d for d, v in stages.items() if v not in ("NO_EDGE", "NOT_RUN")]
+    if not passing:
+        return "NO_EDGE"
+    best = min(passing)
+    return f"{stages[best]}@{int(round(best * 100))}%"
+
+
+def one_year(days, c, start, deep, depth_at):
+    """The owner's example (reported): invested at the close of `start`, the rule from there to the last bar."""
+    s = days.index(start)
+    pos = signals(c, deep, depth_at, start=s)
+    seg = c[s:]
+    eq = equity(seg, pos)
+    trades = [{"day": days[s + k], "kind": "buy" if pos[k] else "sell", "close": round(seg[k], 2)}
+              for k in range(1, len(pos)) if pos[k] != pos[k - 1]]
+    return {"start": start, "end": days[-1], "rule_pct": round((eq[-1] - 1) * 100, 2),
+            "hold_pct": round((seg[-1] / seg[0] - 1) * 100, 2), "trades": trades}
+
+
+def main_b() -> int:
+    with open(os.path.join(paths.ohlcv_dir(), "SPY_daily.json"), encoding="utf-8") as f:
+        b = pw.bars_from_series(json.load(f)["Time Series (Daily)"])
+    days, c, o = b["days"], b["c"], b["o"]
+    above200 = {days[i]: c[i] > sum(c[i - 199:i + 1]) / 200 for i in range(199, len(c))}
+    rep = {"run_at": datetime.datetime.now().isoformat(timespec="seconds"), "bars": [days[0], days[-1]], "part": "b",
+           "rule": {"references": REFS_B, "stages": DEEP_B, "red_n": RED_N, "green_n": GREEN_N, "lookback": LOOKBACK,
+                    "cost": COST, "placebo": N_PLACEBO, "seed": SEED}, "by_reference": {}, "verdict": {}}
+    for ref in REFS_B:
+        verdicts, stages = {}, {}
+        for deep in DEEP_B:
+            key = f"deep_{int(round(deep * 100))}"
+            if verdicts and all(v == "NO_EDGE" for v in verdicts.values()):
+                verdicts[deep] = "NOT_RUN"
+                stages[key] = {"verdict": "NOT_RUN"}
+                continue
+            halves = {}
+            for name, a, z in HALVES:
+                idx = [i for i, d in enumerate(days) if a <= d <= z]
+                d, cc, oo = [days[i] for i in idx], [c[i] for i in idx], [o[i] for i in idx]
+                halves[name] = run_half(d, cc, oo, deep, random.Random(SEED), above200, depth_at=ref)
+            verdicts[deep] = decide(halves)
+            stages[key] = {"verdict": verdicts[deep], "halves": halves}
+        rep["by_reference"][ref] = {"stages": stages,
+                                    "one_year": {f"deep_{int(round(x * 100))}": one_year(days, c, "2025-11-24", x, ref)
+                                                 for x in DEEP_B}}
+        rep["verdict"][ref] = decide_b(verdicts)
+    short = {ref: {"verdict": rep["verdict"][ref], "one_year": r["one_year"],
+                   "stages": {k: {"verdict": v["verdict"], **{h: {kk: vv for kk, vv in hv.items() if kk != "switch_log"}
+                                                              for h, hv in v.get("halves", {}).items()}}
+                              for k, v in r["stages"].items()}} for ref, r in rep["by_reference"].items()}
+    sys.stdout.write(json.dumps({"bars": rep["bars"], "verdict": rep["verdict"], "by_reference": short}, indent=1) + "\n")
+    out = os.path.join(paths.data_dir(), f"red_green_timing_study_b_{datetime.date.today().isoformat()}.json")
     with open(out, "w", encoding="utf-8") as f:
         json.dump(rep, f, indent=1)
     sys.stdout.write(f"wrote {out}\n")

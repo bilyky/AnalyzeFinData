@@ -31,6 +31,35 @@ class TestSignals(unittest.TestCase):
         c = [100, 99, 98, 80, 79, 78, 77, 78, 79]    # sold at 80; the next reds don't matter in cash
         self.assertEqual(rg.signals(c, 0.10), [1, 1, 1, 0, 0, 0, 0, 0, 1])
 
+    def test_part_b_depth_at_the_low_since_the_sale(self):
+        c = [100, 99, 98, 97, 90, 91, 95, 96]        # sold at 97; low 90 = 10% under 100; 2nd green at 95 (5% under)
+        self.assertEqual(rg.signals(c, 0.07, "close"), [1, 1, 1, 0, 0, 0, 0, 0])   # Part A: the close isn't deep
+        self.assertEqual(rg.signals(c, 0.07, "low"), [1, 1, 1, 0, 0, 0, 1, 1])     # Part B: the low was
+        self.assertEqual(rg.signals(c, 0.11, "low"), [1, 1, 1, 0, 0, 0, 0, 0])     # not 11% deep
+
+    def test_part_b_depth_from_the_sale_price(self):
+        c = [100, 99, 98, 97, 92, 93, 94]            # sold at 97; low 92 = 5.2% under the sale, 8% under the high
+        self.assertEqual(rg.signals(c, 0.07, "sell"), [1, 1, 1, 0, 0, 0, 0])
+        self.assertEqual(rg.signals(c, 0.05, "sell"), [1, 1, 1, 0, 0, 0, 1])
+        self.assertEqual(rg.signals(c, 0.07, "low"), [1, 1, 1, 0, 0, 0, 1])
+
+    def test_low_resets_after_each_sale(self):
+        c = [100, 99, 98, 97, 88, 89, 90, 89, 88, 87, 88, 89]   # sold at 97, low 88 (9.3%): buy at 90; sold at 87
+        pos = rg.signals(c, 0.07, "sell")
+        self.assertEqual(pos, [1, 1, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0])   # the old 88 low must not count vs the 87 sale
+        c = [100, 99, 98, 97, 85, 86, 90, 95, 96, 95, 94, 93, 94, 95]  # 1st low 85; 2nd sale at 93, then 94, 95
+        for ref in ("sell", "low"):
+            self.assertEqual(rg.signals(c, 0.07, ref)[-3:], [0, 0, 0], ref)   # 85 belongs to the first spell
+
+    def test_start_offset_uses_earlier_bars_for_the_high_only(self):
+        c = [120, 100, 99, 98, 97, 98, 99]                   # from index 1: the 120 still sets the high
+        self.assertEqual(rg.signals(c, 0.10, "close", start=1), [1, 1, 1, 0, 0, 1])
+
+    def test_decide_b(self):
+        self.assertEqual(rg.decide_b({0.07: "NO_EDGE", 0.05: "NOT_RUN"}), "NO_EDGE")
+        self.assertEqual(rg.decide_b({0.07: "DEFENSIVE", 0.05: "TIMING_WORKS"}), "TIMING_WORKS@5%")
+        self.assertEqual(rg.decide_b({0.07: "DEFENSIVE", 0.05: "NO_EDGE"}), "DEFENSIVE@7%")
+
     def test_high_is_the_last_252_sessions(self):
         old = rg.LOOKBACK
         rg.LOOKBACK = 3
