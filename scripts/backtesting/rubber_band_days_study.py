@@ -33,6 +33,13 @@ PART 2 - BUY-STEP TIMING (the use for the plan's remaining ride steps)
   Verdict: TIMING_HELPS, else NO_HELP.
   Reported, not judged: the same with "red" = the 2nd red in a row, and with a two-session wait; by era.
 
+PART 3 - THE SAME TRADE ON OTHER INDEX FUNDS (owner 2026-12-02, after Part 1's result: "test it on QQQ").
+Registered before any Part 3 run (`--part 3`). Part 1's rule, unchanged, at the horizon that passed on SPY (H = 1),
+on QQQ: the rule was written on SPY and never looked at QQQ, so this is a second sample (a correlated one: QQQ and
+SPY move together, so it is not independent evidence).
+  QQQ verdict: CONFIRMED if Part 1's PASS test holds for QQQ at H = 1, else NOT_CONFIRMED.
+  Reported, not judged: IWM and RSP (RSP's bars start 2003-04, so its first era is short), at H = 1, 2, 5.
+
 Neither part wires anything. A pass for Part 2 is advice the owner can use by hand for the remaining steps (a buy
 moves by at most one session); a pass for Part 1 goes to PROD shadow (alert only) before any money follows it.
 
@@ -178,7 +185,10 @@ def _round(x):
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.strip().split("\n")[0])
-    ap.parse_args(argv)
+    ap.add_argument("--part", choices=("12", "3"), default="12")
+    args = ap.parse_args(argv)
+    if args.part == "3":
+        return main3()
     with open(os.path.join(paths.ohlcv_dir(), "SPY_daily.json"), encoding="utf-8") as f:
         b = pw.bars_from_series(json.load(f)["Time Series (Daily)"])
     days, c = b["days"], b["c"]
@@ -193,6 +203,40 @@ def main(argv=None) -> int:
                                            for h, v in rep["part1"]["by_h"].items()},
                                  "part2": rep["part2"]}, indent=1) + "\n")
     out = os.path.join(paths.data_dir(), f"rubber_band_days_study_{datetime.date.today().isoformat()}.json")
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump(rep, f, indent=1)
+    sys.stdout.write(f"wrote {out}\n")
+    return 0
+
+
+PART3_JUDGED = "QQQ"
+PART3_REPORTED = ("IWM", "RSP")
+
+
+def part3(series: dict) -> dict:
+    """series: {symbol: (days, closes)}. QQQ judged at H = 1 by Part 1's test; the others reported."""
+    out = {}
+    for sym, (days, c) in series.items():
+        out[sym] = part1(days, c)
+    q = out.get(PART3_JUDGED)
+    verdict = "CONFIRMED" if q and q["by_h"]["H1"]["pass"] else "NOT_CONFIRMED"
+    return {"verdict": verdict, "by_symbol": out}
+
+
+def main3() -> int:
+    series = {}
+    for sym in (PART3_JUDGED, *PART3_REPORTED):
+        with open(os.path.join(paths.ohlcv_dir(), f"{sym}_daily.json"), encoding="utf-8") as f:
+            b = pw.bars_from_series(json.load(f)["Time Series (Daily)"])
+        series[sym] = (b["days"], b["c"])
+    rep = _round({"run_at": datetime.datetime.now().isoformat(timespec="seconds"), "part": 3,
+                  "bars": {k: [v[0][0], v[0][-1]] for k, v in series.items()}, **part3(series)})
+    sys.stdout.write(json.dumps({"verdict": rep["verdict"], "bars": rep["bars"],
+                                 "by_symbol": {s: {"verdict": r["verdict"],
+                                                   **{h: {"pooled": v["pooled"], "eras": v["eras"], "pass": v["pass"]}
+                                                      for h, v in r["by_h"].items()}}
+                                               for s, r in rep["by_symbol"].items()}}, indent=1) + "\n")
+    out = os.path.join(paths.data_dir(), f"rubber_band_days_study_p3_{datetime.date.today().isoformat()}.json")
     with open(out, "w", encoding="utf-8") as f:
         json.dump(rep, f, indent=1)
     sys.stdout.write(f"wrote {out}\n")

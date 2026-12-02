@@ -67,6 +67,22 @@ class TestRide(unittest.TestCase):
         self.assertIsNone(rb.ride([1.0] * 5, 0))
 
 
+class TestPart3(unittest.TestCase):
+    def test_qqq_verdict_reads_its_own_h1_pass(self):
+        calls = []
+
+        def fake_part1(days, c):
+            calls.append(days[0])
+            ok = days[0] == "q"
+            return {"by_h": {"H1": {"pass": ok}, "H2": {"pass": True}}, "verdict": ""}
+        old = rb.part1
+        rb.part1 = fake_part1
+        self.addCleanup(setattr, rb, "part1", old)
+        self.assertEqual(rb.part3({"QQQ": (["q"], [1]), "IWM": (["i"], [1])})["verdict"], "CONFIRMED")
+        self.assertEqual(rb.part3({"QQQ": (["x"], [1]), "IWM": (["q"], [1])})["verdict"], "NOT_CONFIRMED")
+        self.assertEqual(rb.part3({"IWM": (["q"], [1])})["verdict"], "NOT_CONFIRMED")   # QQQ missing: not confirmed
+
+
 class TestDecide(unittest.TestCase):
     def test_part2_rule(self):
         good = {"n": 50, "mean": 0.1, "t": 2.5}
