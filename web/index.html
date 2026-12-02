@@ -151,6 +151,7 @@
                 <button class="subtab-btn active" data-research-sub="screener">Screener</button>
                 <button class="subtab-btn" data-research-sub="predictions">Predictions</button>
                 <button class="subtab-btn" data-research-sub="ai_buildout">Theme Watch</button>
+                <button class="subtab-btn" data-research-sub="markers" title="Market markers kept for study and validation (no trades)">Markers</button>
             </div>
 
             <div id="research-screener">
@@ -263,6 +264,13 @@
                         </tbody>
                     </table>
                 </div>
+            </div>
+
+            <!-- Markers sub-tab: named market patterns in shadow (aether/markers.py), for study and validation -->
+            <div id="research-markers" class="hidden">
+                <h2 class="section-title mb-1">Markers (shadow: no trades, no score)</h2>
+                <div id="markers-meta" class="text-xs mut mb-2">Loading…</div>
+                <div id="markers-body"></div>
             </div>
         </section>
 
@@ -735,6 +743,7 @@
                         <div data-wiki="invest_plan" class="border border-slate-800 bg-slate-900/30 p-4 rounded hover:border-slate-700 transition"></div>
                         <div data-wiki="harvest_list" class="border border-slate-800 bg-slate-900/30 p-4 rounded hover:border-slate-700 transition"></div>
                         <div data-wiki="rule_shadow" class="border border-slate-800 bg-slate-900/30 p-4 rounded hover:border-slate-700 transition"></div>
+                        <div data-wiki="markers" class="border border-slate-800 bg-slate-900/30 p-4 rounded hover:border-slate-700 transition"></div>
                         <div data-wiki="options_adviser" class="border border-slate-800 bg-slate-900/30 p-4 rounded hover:border-slate-700 transition"></div>
                         <div class="border border-slate-800 bg-slate-900/30 p-4 rounded hover:border-slate-700 transition">
                             <h4 class="font-semibold text-slate-200 text-sm mb-1">Loud Symbology Exception Warnings</h4>
