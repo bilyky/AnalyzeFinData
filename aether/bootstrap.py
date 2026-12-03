@@ -19,6 +19,7 @@ from aether.services.market_data.adapters.ohlcv_json import JsonOhlcvStore
 from aether.services.market_data.adapters.prices import EtradeQuotes, GooglePrices, OhlcvCloses
 from aether.services.market_data.api import OhlcvService, PriceService, SessionService
 from aether.services.portfolio.adapters.json_queries import JsonPortfolioQueries
+from aether.services.research.adapters.openpyxl_source import OpenpyxlResearchSource
 from aether.services.portfolio.adapters.legacy_state import LegacyStateGateway
 from aether.services.portfolio.adapters.memory import InMemoryPortfolioQueries, InMemoryPortfolioRepository
 from aether.services.portfolio.api import PortfolioQueries, PortfolioRepository, PortfolioService
@@ -27,6 +28,7 @@ PORTFOLIO_STORE_ENV = "AETHER_PORTFOLIO_STORE"
 STARTING_CAPITAL = 10000.0
 
 __all__ = ["App", "LegacyStateGateway", "PortfolioFile", "bootstrap", "default_portfolio_files", "market_data_service", "market_ohlcv", "market_prices",
+           "research_source",
            "portfolio_store_kind"]
 
 # The checkout's Data/ folder, where the game keeps its state today. This is the one place
@@ -80,6 +82,12 @@ def market_ohlcv(*, symbol_dir, repair, attempted: set, sma, log=None) -> OhlcvS
     call (``rapidapi.repair_missing``); the game passes both (and its once-per-process heal guard)
     until the folder has one home for all modules (a follow-up)."""
     return OhlcvService(JsonOhlcvStore(symbol_dir), repair, attempted, sma=sma, log=log)
+
+
+def research_source(*, path, log=None):
+    """The screener's Research sheet, read once per run (R&D #78 S6). ``path`` is the workbook;
+    the game passes its own ``XLSX_FILE`` until the workbook path has one home."""
+    return OpenpyxlResearchSource(path, log=log)
 
 
 def bootstrap(*, clock: Clock | None = None, portfolio_repository: PortfolioRepository | None = None,

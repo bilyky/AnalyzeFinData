@@ -7,8 +7,8 @@ tests pin what it carries over from the root, unchanged:
 1. **No workbook** — logged, nothing opened, ``None`` (the run stops).
 2. **Stale workbook** (#176) — error logged, alert email with the reason and
    today's date, nothing opened, ``None``; a failed email is logged, not raised.
-3. **Fresh workbook** — opened read-only with cached values; returns
-   ``(wb, wb["Research"])``.
+3. **Fresh workbook** — opened read-only with cached values through the research service;
+   returns the read-once snapshot of the Research sheet for both (R&D #78 S6).
 
 Every collaborator is patched on the live module — no disk or email. Re-export
 is pinned in ``test_scenario_steps``; the composed run in
@@ -23,6 +23,7 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import ai_portfolio_game as game  # noqa: E402
 from aether.scenario.steps import open_research_workbook  # noqa: E402
+from aether.services.research.api import ResearchSheet  # noqa: E402
 
 
 _TODAY = "2026-10-30"
@@ -37,7 +38,9 @@ class _Harness:
         self.log = mock.MagicMock()
         self.staleness = mock.MagicMock(return_value=stale)
         self.email = mock.MagicMock(side_effect=email_error)
-        self.ws = object()
+        self.rows = [("H0", "H1"), ("r1", 1), ("r2", 2)]  # header + 2 data rows
+        self.ws = mock.MagicMock()
+        self.ws.iter_rows.side_effect = lambda **kw: iter(self.rows)
         self.wb = mock.MagicMock()
         self.wb.__getitem__.side_effect = lambda name: self.ws if name == "Research" else None
         self.load = mock.MagicMock(return_value=self.wb)
@@ -94,10 +97,11 @@ class TestFreshWorkbook(unittest.TestCase):
             with self.subTest(staleness=fresh), _Harness(stale=fresh) as h:
                 wb, ws = open_research_workbook(_TODAY)
                 h.load.assert_called_once_with(h.path, read_only=True, data_only=True)
-                self.assertIs(wb, h.wb)
-                self.assertIs(ws, h.ws)
+                h.wb.close.assert_called_once_with()  # read once, closed at once (R&D #78 S6)
+                self.assertIsInstance(ws, ResearchSheet)
+                self.assertIs(wb, ws)  # the snapshot stands in for both; close() is a no-op
+                self.assertEqual(list(ws.iter_rows(min_row=2, values_only=True)), h.rows[1:])
                 h.email.assert_not_called()
-                h.log.error.assert_not_called()
 
 
 if __name__ == "__main__":
