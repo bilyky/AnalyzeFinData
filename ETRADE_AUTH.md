@@ -75,8 +75,9 @@ machine's only job is to keep a *human-created* session warm during the day.
    human re-auth should revive the automated path. The breaker clears **only on a successful login**. It
    cannot be bypassed by a retry loop or a second process.
    A request-token call that fails on a network error (`ConnectionError`, timeout) is **not** counted:
-   no login was tried, so the pre-armed count is put back (2026-11-29: an outage's network error was a
-   strike). The hard-block error is logged once per process.
+   no login was tried, so the count is put back (2026-11-29: an outage's network error was a strike).
+   It still sets a 15-minute cooldown (`NETWORK_COOLDOWN_MIN`), so callers during an outage make one
+   request, not one each. The hard-block error is logged once per process.
 4. **Never hammer after a failure.** One failed automated re-auth = back off. Repeated failures = the
    IP is likely being watched; stop and re-auth manually from a **clean context**.
 5. **If you suspect a ban, stop all automated E*TRADE contact and let the IP cool** (hours). Then do a

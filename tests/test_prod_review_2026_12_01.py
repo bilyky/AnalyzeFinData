@@ -14,6 +14,7 @@ Chaikin (11-30 08:00 Page.fill timeout while the session probed valid):
 import datetime
 import os
 import sys
+import time
 import unittest
 from unittest import mock
 
@@ -80,17 +81,31 @@ class NetworkErrorIsNotAStrikeTest(unittest.TestCase):
             out = etrade._login_headless("ck", "cs", "u", "pw", "production", totp_secret="S")
         return out, before, record, save, alert, totp
 
-    def test_a_connection_error_puts_the_count_back(self):
+    def test_a_connection_error_puts_the_count_back_but_keeps_a_cooldown(self):
+        start = time.time()
         out, before, record, save, alert, totp = self._login(requests.exceptions.ConnectionError("no route"))
         self.assertIsNone(out)
         record.assert_called_once()
-        save.assert_called_once_with(before, "production")     # the pre-attempt state, restored
+        saved, env = save.call_args.args
+        self.assertEqual((saved["consecutive_failures"], env), (before["consecutive_failures"], "production"))
+        self.assertGreaterEqual(saved["cooldown_until"], start + etrade.NETWORK_COOLDOWN_MIN * 60 - 1)
         alert.assert_not_called()
         totp.assert_not_called()
 
     def test_a_timeout_puts_the_count_back(self):
         _, before, _, save, _, _ = self._login(requests.exceptions.ReadTimeout("slow"))
-        save.assert_called_once_with(before, "production")
+        self.assertEqual(save.call_args.args[0]["consecutive_failures"], before["consecutive_failures"])
+
+    def test_two_calls_with_the_network_down_make_one_request(self):
+        """#338 review probe: 5 calls made 5 request-token calls, the cooldown gone with the strike."""
+        store = {"consecutive_failures": 2, "last_attempt": 0.0, "cooldown_until": 0.0}
+        with mock.patch.object(etrade, "_load_reauth_state", side_effect=lambda env="production": dict(store)),              mock.patch.object(etrade, "_save_reauth_state", side_effect=lambda st, env="production": store.update(st)),              mock.patch.object(etrade, "_maybe_alert_reauth_blocked"),              mock.patch.object(etrade, "_get_verifier_via_totp", return_value=None),              mock.patch.object(etrade, "pyetrade") as pye:
+            pye.ETradeOAuth.return_value.get_request_token.side_effect = requests.exceptions.ConnectionError("down")
+            for _ in range(5):
+                etrade._login_headless("ck", "cs", "u", "pw", "production", totp_secret="S")
+        self.assertEqual(pye.ETradeOAuth.return_value.get_request_token.call_count, 1)
+        self.assertEqual(store["consecutive_failures"], 2)             # not counted as a strike
+        self.assertGreater(store["cooldown_until"], time.time())       # but backed off
 
     def test_any_other_failure_still_counts(self):
         _, _, record, save, alert, _ = self._login(RuntimeError("401 consumer_key_rejected"))

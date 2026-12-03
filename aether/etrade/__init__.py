@@ -139,6 +139,7 @@ def _et_is_weekend() -> bool:
     return datetime.datetime.fromtimestamp(time.time(), _ET).weekday() >= 5
 
 
+NETWORK_COOLDOWN_MIN = 15   # wait after a request-token network error (not counted as a strike)
 _LOGGED_ONCE: set = set()
 
 
@@ -653,11 +654,19 @@ def _login_headless(ck: str, cs: str, username: str, password: str, env: str,
         try:
             auth_url = oauth.get_request_token()
         except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as e:
-            # The network never reached E*TRADE, so no login was tried: take the count back
-            # (PROD 2026-11-29 07:00: an outage's ConnectionError was the 2nd of 3 strikes).
-            _save_reauth_state(_state_before, env)
-            _log.warning(f"E*TRADE: request token not fetched ({type(e).__name__}); network, not a "
-                         "login failure, so the breaker is unchanged.")
+            # The network never reached E*TRADE, so no login was tried: the strike is taken back
+            # (PROD 2026-11-29 07:00: an outage's ConnectionError was the 2nd of 3 strikes). The
+            # backoff is NOT: a short network cooldown stays, so an outage doesn't turn every caller
+            # into another request-token call (#338 review: 5 calls -> 5 calls with no cooldown).
+            now = time.time()
+            state = dict(_state_before)
+            state["last_attempt"] = now
+            state["cooldown_until"] = max(float(_state_before.get("cooldown_until") or 0.0),
+                                          now + NETWORK_COOLDOWN_MIN * 60)
+            _save_reauth_state(state, env)
+            retry_at = datetime.datetime.fromtimestamp(state["cooldown_until"], _ET).strftime("%H:%M ET")
+            _log.warning(f"E*TRADE: request token not fetched ({type(e).__name__}): a network error, not "
+                         f"counted as a login failure; next automated try after {retry_at}.")
             return None
         if totp_secret:
             verifier_code = _get_verifier_via_totp(
