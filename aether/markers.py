@@ -5,7 +5,7 @@ A marker is a pure rule on a fund's closes that a study found worth watching. It
 Each marker is defined once here, with the study behind it, and is used in three places:
 
   * the live record (validation): each Oracle run logs, per fund, whether the marker fired on the last bar, through
-    ``aether/marker_log.py`` (the only writer of ``Data/marker_shadow.jsonl``), whose ``score`` reads it back later;
+    ``aether/marker_log.py`` (the only writer of ``Data/marker_shadow.jsonl``); :func:`score_shadow` reads it back;
   * the history (study): :func:`history` recomputes every past firing from the bars, with the next-day return, so
     the record can be checked without waiting;
   * the web UI (Research -> Markers) and the Oracle email, through :func:`view` and :func:`record_today`.
@@ -30,7 +30,6 @@ class SignalLog(Protocol):
     def record(self, symbol: str, date: str, close: float, red_streak: int, fired: bool, rule: str) -> dict: ...
     def log(self, entries: list) -> None: ...
     def read(self) -> list: ...
-    def score(self, entries: list, closes_by_symbol: dict, rule: str, h: int = 1) -> dict: ...
 
 
 @dataclass(frozen=True)
@@ -106,8 +105,8 @@ def view(load_bars, signal_log: SignalLog) -> dict:
         for sym in m.funds:
             dates, _h, _l, closes = load_bars(sym)
             series[sym] = (dates, closes)
-        scores = signal_log.score(shadow_entries, {s: dict(zip(d, c, strict=True)) for s, (d, c) in series.items()},
-                                  rule=m.rule, h=m.horizon)
+        scores = score_shadow(shadow_entries, {s: dict(zip(d, c, strict=True)) for s, (d, c) in series.items()},
+                              rule=m.rule, h=m.horizon)
         for sym, (dates, closes) in series.items():
             v = fund_view(m, dates, closes, scores.get(sym))
             v["fund"] = sym
@@ -116,6 +115,26 @@ def view(load_bars, signal_log: SignalLog) -> dict:
         out.append({"id": m.id, "name": m.name, "rule": m.rule, "horizon": m.horizon, "status": m.status,
                     "describe": m.describe, "funds": funds})
     return {"markers": out}
+
+
+def score_shadow(entries: list, closes_by_symbol: dict, rule: str, h: int = 1) -> dict:
+    """Per symbol: the mean h-session return after the logged bars where the marker fired vs after the other logged
+    bars. One entry per (symbol, date) counts (the last one logged); bars whose h sessions haven't passed are
+    skipped. Pure; descriptive only, with n."""
+    last = {}
+    for e in entries:
+        if e.get("rule") == rule and "fired" in e:
+            last[(e["symbol"], e["date"])] = e
+    out = {}
+    for (sym, date), e in sorted(last.items()):
+        series = closes_by_symbol.get(sym) or {}
+        days = sorted(d for d in series if d >= date)
+        if len(days) <= h or days[0] != date:
+            continue
+        r = series[days[h]] / series[days[0]] - 1
+        g = out.setdefault(sym, {"fired": [], "other": []})
+        g["fired" if e["fired"] else "other"].append(r)
+    return {s: {k: {"n": len(v), "mean": (sum(v) / len(v)) if v else None} for k, v in g.items()} for s, g in out.items()}
 
 
 def record_today(load_bars, signal_log: SignalLog) -> tuple:
