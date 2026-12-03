@@ -291,7 +291,7 @@ It replaces `get_live_prices` and the unused copy in `scenario/prices.py`.
 | F3 | The run gate uses holiday-aware calendar/session | holidays | red test 2026-11-26 | early, before 2026-11-26 (step 1c) |
 | F4 | Remove the 4 doubled log lines | no | audit test | after the golden split |
 | F5 | The dashboard regime equals the traded regime (one function) | display | unit test | done early (2026-11-19): `aether/regime.py`, reports show `ai_portfolio_game.get_market_regime_label()` |
-| F6 | Column 23 ≠ ATR (`options.py:292`) | header-missing case | red test | with the `research` column map |
+| F6 | Column 23 ≠ ATR (`options.py:292`) | header-missing case | red test | **done** in #251 (`460784e`): ATR only from an exact "ATR" header, else the OHLCV cache |
 | F7 | Queued BUY uses the live spec set | **yes** | replay past queued buys: rejects and P&L | end |
 | F8 | Circuit-breaker restore lowers stops: **study** max(original, ratchet) vs never-restore | **yes** | backtest on trigger dates | end |
 | F9 | The 7 raw OHLCV readers move to split-adjusted bars, one at a time | **yes** | backtest each | end |
@@ -348,7 +348,9 @@ It replaces `get_live_prices` and the unused copy in `scenario/prices.py`.
    caching of bars was dropped: local file reads, and a heal rewrites the file mid-run (see the
    service README). One home for the OHLCV folder across the modules that keep their own
    constant is a follow-up PR.
-7. **S6 `research`:** `ResearchSource` plus the column map, read once per run. Then **F6**.
+7. **S6 `research`:** `ResearchSource` plus the column map, read once per run. (**F6** was already
+   fixed in #251.) The per-run scope moved from `market_data` to `aether.core.run`, so both
+   services share it.
 8. **S7 `ledger`:** DNA, decision log and failure rules as event subscribers.
 9. **S8 `trading`:** `StrategyProfile`, the policies and the spec sets, then `DailyRunService`
    replacing the scenario stages one group per PR (settle/queued, exits, entries, deploy). The
