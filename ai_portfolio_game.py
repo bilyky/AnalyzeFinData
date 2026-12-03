@@ -18,7 +18,8 @@ from pathlib import Path
 import aether_oracle
 from aether.utils import _to_float
 from aether.config import CFG
-from aether.bootstrap import STARTING_CAPITAL, bootstrap, market_data_service, market_ohlcv, market_prices
+from aether.bootstrap import (STARTING_CAPITAL, bootstrap, market_data_service, market_ohlcv, market_prices,
+                              research_source)
 from aether.services.market_data.api import MAX_STALE_DAYS, is_stale
 from aether.run_guard import DailyRunGuard, RunSkipped
 
@@ -649,13 +650,18 @@ def calculate_bubble_z_score(symbol: str):
     except Exception:
         return None
 
+def research_sheet():
+    """The Research sheet of XLSX_FILE as a read-once snapshot (research service, R&D #78 S6).
+    Built per call with the game's own workbook path, so a redirected XLSX_FILE (tests) applies."""
+    return research_source(path=XLSX_FILE, log=_log).load()
+
+
 def get_market_regime():
     """Query SPY momentum to dynamically determine the best strategy profile, adjusting for breadth divergence."""
     base_profile = "BALANCED"
     wb = None
     try:
-        wb = openpyxl.load_workbook(XLSX_FILE, read_only=True, data_only=True)
-        ws = wb["Research"]
+        ws = research_sheet()  # read once per run (research service, R&D #78 S6)
         for row in ws.iter_rows(min_row=2, values_only=True):
             if row[3] == "SPY":
                 base_profile = regime.base_profile(row[25])   # SPY Long60 (aether/regime.py)
