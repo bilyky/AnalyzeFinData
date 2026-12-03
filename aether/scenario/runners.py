@@ -12,7 +12,7 @@ so ``mock.patch.object(game, ...)`` reaches the runner and every stage.
 from __future__ import annotations
 
 from aether.scenario import steps
-from aether.services.market_data.api import run_scope
+from aether.core.run import run_scope
 
 
 def run_daily_management(force=False, manual_profile=None):
