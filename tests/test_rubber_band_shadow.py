@@ -11,7 +11,7 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts", "backtesting"))
 import aether_oracle as oracle  # noqa: E402
 import rubber_band_days_study as study  # noqa: E402
-from aether import ledgers, marker_log, patterns, rule_shadow  # noqa: E402
+from aether import ledgers, marker_log, markers, patterns, rule_shadow  # noqa: E402
 
 
 class TestRule(unittest.TestCase):
@@ -45,7 +45,7 @@ class TestSignalEntries(unittest.TestCase):
                    marker_log.record("SPY", "2030-01-03", 102.0, 0, False, "R&D #138"),
                    marker_log.record("SPY", "2030-01-07", 99.99, 3, True, "R&D #138"),      # no next bar yet: skipped
                    marker_log.record("SPY", "2030-01-03", 102.0, 3, True, "R&D #999")]  # another marker: not counted
-        s = marker_log.score(entries, series, rule="R&D #138")["SPY"]
+        s = markers.score_shadow(entries, series, rule="R&D #138")["SPY"]
         self.assertEqual(s["fired"]["n"], 1)
         self.assertAlmostEqual(s["fired"]["mean"], 0.02)
         self.assertEqual(s["other"]["n"], 1)
