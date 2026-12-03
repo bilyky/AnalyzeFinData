@@ -10,10 +10,6 @@ buy the shadow log says whether #113 would have held it back.
     raises, bounded like the decision log);
   * :func:`score` reads the entries back against later closes: forward return of the names the rule would have
     held back vs the ones it admitted. Descriptive; a decision to wire the rule needs the pre-registered bar.
-
-Market signals in shadow use the same log (R&D #138, the 1-day rubber band on SPY / QQQ): :func:`record_signal`
-writes one entry per index fund and bar date, fired or not, and :func:`score_signals` compares the next day after
-the days it fired with the other days. :func:`score` reads only the buy-rule entries.
 """
 from __future__ import annotations
 
@@ -66,7 +62,6 @@ def score(entries: list, closes_by_symbol: dict, horizons=HORIZONS) -> dict:
     the close of the decision date (the game decides at 07:00, so that day's close is the first price it could
     have filled near); an entry without a bar on its own date is skipped."""
     out = {}
-    entries = [e for e in entries if "would_hold_back" in e]        # buy-rule entries only (not market signals)
     for h in horizons:
         groups = {"would_hold_back": [], "admitted_by_rule": []}
         for e in entries:
@@ -78,32 +73,3 @@ def score(entries: list, closes_by_symbol: dict, horizons=HORIZONS) -> dict:
             groups["would_hold_back" if e["would_hold_back"] else "admitted_by_rule"].append(r)
         out[h] = {g: {"n": len(v), "mean": (sum(v) / len(v)) if v else None} for g, v in groups.items()}
     return out
-
-
-SIGNAL_RULE = "R&D #138"
-
-
-def record_signal(symbol: str, date: str, close: float, red_streak: int, fired: bool, rule: str = SIGNAL_RULE) -> dict:
-    """One market-signal entry: the fund's last bar and whether the signal fired on it."""
-    return {"date": date, "source": "signal", "symbol": symbol, "price": close, "rule": rule,
-            "fired": bool(fired), "red_streak": int(red_streak)}
-
-
-def score_signals(entries: list, closes_by_symbol: dict, rule: str = SIGNAL_RULE, h: int = 1) -> dict:
-    """Per symbol: the mean h-session return after the bars where the signal fired vs after the other logged bars.
-    One entry per (symbol, date) counts (the last one logged); bars whose h sessions haven't passed are skipped.
-    Descriptive only, with n."""
-    last = {}
-    for e in entries:
-        if e.get("rule") == rule and "fired" in e:
-            last[(e["symbol"], e["date"])] = e
-    out = {}
-    for (sym, date), e in sorted(last.items()):
-        series = closes_by_symbol.get(sym) or {}
-        days = sorted(d for d in series if d >= date)
-        if len(days) <= h or days[0] != date:
-            continue
-        r = series[days[h]] / series[days[0]] - 1
-        g = out.setdefault(sym, {"fired": [], "other": []})
-        g["fired" if e["fired"] else "other"].append(r)
-    return {s: {k: {"n": len(v), "mean": (sum(v) / len(v)) if v else None} for k, v in g.items()} for s, g in out.items()}

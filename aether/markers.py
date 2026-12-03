@@ -5,20 +5,31 @@ A marker is a pure rule on a fund's closes that a study found worth watching. It
 Each marker is defined once here, with the study behind it, and is used in three places:
 
   * the live record (validation): each Oracle run logs, per fund, whether the marker fired on the last bar, through
-    ``rule_shadow`` (the only writer of ``Data/rule_shadow.jsonl``); ``rule_shadow.score_signals`` scores it later;
+    ``aether/marker_log.py`` (the only writer of ``Data/marker_shadow.jsonl``), whose ``score`` reads it back later;
   * the history (study): :func:`history` recomputes every past firing from the bars, with the next-day return, so
     the record can be checked without waiting;
   * the web UI (Research -> Markers) and the Oracle email, through :func:`view` and :func:`record_today`.
 
-Markers are pure: bars come in (``load_bars(symbol) -> (dates, highs, lows, closes)``), nothing is read inside.
+Markers are pure: bars come in (``load_bars(symbol) -> (dates, highs, lows, closes)``) and the live record goes
+through the ``SignalLog`` port (``aether/marker_log.py`` is its JSON-lines adapter); nothing is read inside.
+Planned home (plans/aether-services-progress.json): the research service's domain, when S6 (PR #334) lands.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Protocol
 
 from aether import patterns
 
 HISTORY_DAYS = 504          # the table's recent window: about two years of sessions
+
+
+class SignalLog(Protocol):
+    """Port for the markers' live record (adapter: aether.marker_log)."""
+    def record(self, symbol: str, date: str, close: float, red_streak: int, fired: bool, rule: str) -> dict: ...
+    def log(self, entries: list) -> None: ...
+    def read(self) -> list: ...
+    def score(self, entries: list, closes_by_symbol: dict, rule: str, h: int = 1) -> dict: ...
 
 
 @dataclass(frozen=True)
@@ -77,17 +88,17 @@ def fund_view(marker: Marker, dates: list, closes: list, shadow_score: dict | No
             "shadow": shadow_score or {}}
 
 
-def view(load_bars, shadow_entries: list, score_signals) -> dict:
-    """Every marker on every fund, for the web UI. load_bars(symbol) -> (dates, highs, lows, closes);
-    score_signals(entries, closes_by_symbol, rule=..., h=...) -> {symbol: {"fired": ..., "other": ...}}."""
+def view(load_bars, signal_log: SignalLog) -> dict:
+    """Every marker on every fund, for the web UI. load_bars(symbol) -> (dates, highs, lows, closes)."""
+    shadow_entries = signal_log.read()
     out = []
     for m in MARKERS.values():
         funds, series = [], {}
         for sym in m.funds:
             dates, _h, _l, closes = load_bars(sym)
             series[sym] = (dates, closes)
-        scores = score_signals(shadow_entries, {s: dict(zip(d, c, strict=True)) for s, (d, c) in series.items()},
-                               rule=m.rule, h=m.horizon)
+        scores = signal_log.score(shadow_entries, {s: dict(zip(d, c, strict=True)) for s, (d, c) in series.items()},
+                                  rule=m.rule, h=m.horizon)
         for sym, (dates, closes) in series.items():
             v = fund_view(m, dates, closes, scores.get(sym))
             v["fund"] = sym
@@ -98,7 +109,7 @@ def view(load_bars, shadow_entries: list, score_signals) -> dict:
     return {"markers": out}
 
 
-def record_today(load_bars, record_signal) -> tuple:
+def record_today(load_bars, signal_log: SignalLog) -> tuple:
     """(shadow entries for every marker and fund on its last bar, [(marker, fund, date) that fired])."""
     entries, fired = [], []
     for m in MARKERS.values():
@@ -107,7 +118,7 @@ def record_today(load_bars, record_signal) -> tuple:
             if len(closes) < 4:
                 continue
             hit = bool(m.detect(closes))
-            entries.append(record_signal(sym, dates[-1], closes[-1], patterns.red_close_streak(closes), hit, rule=m.rule))
+            entries.append(signal_log.record(sym, dates[-1], closes[-1], patterns.red_close_streak(closes), hit, rule=m.rule))
             if hit:
                 fired.append((m, sym, dates[-1]))
     return entries, fired
