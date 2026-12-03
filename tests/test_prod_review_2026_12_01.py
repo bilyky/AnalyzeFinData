@@ -181,5 +181,52 @@ class SameTokenIsNotARenewalTest(unittest.TestCase):
         notify.assert_not_called()
 
 
+class _FakeClock:
+    """cr.time stand-in: each sleep moves the clock 2 s; no real waiting."""
+    def __init__(self):
+        self.t = 1000.0
+
+    def time(self):
+        return self.t
+
+    def sleep(self, s):
+        self.t += s
+
+
+class CdpCaptureNeedsANewerTokenTest(unittest.TestCase):
+    """Owner, 2026-12-03: an early renewal "used that same token": a Chrome still logged in shows the
+    current token, and the CDP poll accepted any unexpired one."""
+    OLD = datetime.datetime(2099, 1, 1, tzinfo=datetime.timezone.utc)
+    NEW = OLD + datetime.timedelta(days=7)
+
+    def _poll(self, tokens, newer_than, deadline_s=60):
+        clock, seen = _FakeClock(), iter(tokens)
+
+        def capture(endpoint, log=None):
+            return ({"sessionToken": next(seen, tokens[-1]), "sessionKey": "SK" * 10}, "origin")
+
+        with mock.patch.object(cr, "time", clock),              mock.patch.object(cr.cdp, "connect_and_capture", side_effect=capture),              mock.patch.object(cr, "_decode_exp", side_effect=lambda t: {"old": self.OLD, "new": self.NEW}.get(t)),              mock.patch.object(cr._log, "console") as console:
+            out = cr._poll_for_login("ep", clock.time() + deadline_s, newer_than=newer_than)
+        return out, console
+
+    def test_the_current_token_is_not_taken_a_newer_one_is(self):
+        out, console = self._poll(["old", "old", "new"], newer_than=self.OLD)
+        self.assertEqual(out.get("jwttoken"), "new")
+        self.assertEqual(console.call_count, 1)               # told once to log out and in again
+        self.assertIn("still logged in", console.call_args.args[0])
+
+    def test_only_the_current_token_until_the_deadline_gives_nothing(self):
+        out, _ = self._poll(["old"], newer_than=self.OLD, deadline_s=10)
+        self.assertEqual(out, {})
+
+    def test_without_a_current_token_any_valid_one_is_taken(self):
+        out, _ = self._poll(["old"], newer_than=None)
+        self.assertEqual(out.get("jwttoken"), "old")
+
+    def test_the_cdp_run_passes_the_current_expiry(self):
+        src = open(cr.__file__, encoding="utf-8").read()
+        self.assertIn('_poll_for_login(endpoint, deadline, newer_than=_decode_exp(current.get("jwttoken") or ""))', src)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -183,8 +183,13 @@ def _session_from_store(store: dict) -> dict:
     }
 
 
-def _poll_for_login(endpoint: str, deadline: float) -> dict:
-    """Poll the attached Chrome until a non-expired sessionToken appears, or the deadline."""
+def _poll_for_login(endpoint: str, deadline: float, newer_than: datetime.datetime | None = None) -> dict:
+    """Poll the attached Chrome until a non-expired sessionToken appears, or the deadline.
+
+    newer_than: the current token's expiry. Only a token that expires LATER is accepted: a Chrome that is
+    still logged in shows the current token, and taking it renews nothing (owner, 2026-12-03: an early
+    renewal "used that same token"). The owner is told once to log out and in again."""
+    told = False
     while time.time() < deadline:
         try:
             store, _origin = cdp.connect_and_capture(endpoint, log=lambda m: _log.info("%s", m))
@@ -195,7 +200,13 @@ def _poll_for_login(endpoint: str, deadline: float) -> dict:
         exp = _decode_exp(session.get("jwttoken") or "")
         now = datetime.datetime.now(tz=datetime.timezone.utc)
         if session and session.get("jsessionid") and exp and exp > now:
-            return session
+            if newer_than is None or exp > newer_than:
+                return session
+            if not told:
+                told = True
+                _log.console("This Chrome is still logged in with the current Chaikin token (exp %s UTC). "
+                             "Log out of Chaikin in this window, then log in again to get a new one.",
+                             exp.isoformat())
         time.sleep(2.0)
     return {}
 
@@ -311,7 +322,8 @@ def _run_cdp_reauth(args) -> int:
 
     deadline = time.time() + args.login_timeout
     _log.console("Waiting up to %ds for you to finish logging in...", args.login_timeout)
-    session = _poll_for_login(endpoint, deadline)
+    current = pg._load_session_from_file() or {}
+    session = _poll_for_login(endpoint, deadline, newer_than=_decode_exp(current.get("jwttoken") or ""))
     if not session:
         _log.error("No valid Chaikin session captured within %ds (login not completed / Turnstile "
                    "not solved).", args.login_timeout)
