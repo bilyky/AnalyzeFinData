@@ -1,25 +1,11 @@
 """Use cases of the market-data service: is the market open (R&D #78 S5)."""
-import contextlib
-import contextvars
-
 from aether.core import Clock
+from aether.core.run import run_cache, run_scope  # noqa: F401  (run_scope: re-exported via api)
 from aether.logger import get_logger
 from aether.services.market_data.domain.session import in_trading_window, regular_hours
 from aether.services.market_data.ports import MarketClock
 
-# One run's answers. Inside ``run_scope()`` the live clock is asked once and the answer is
-# reused for the rest of the run; outside a scope nothing is kept (each call asks again, as
-# before). Transitional: from S8 the run passes its session to each stage instead.
-_RUN = contextvars.ContextVar("market_data_run", default=None)
-
-
-@contextlib.contextmanager
-def run_scope():
-    token = _RUN.set({})
-    try:
-        yield
-    finally:
-        _RUN.reset(token)
+_LIVE_OPEN = "market_data.live_open"  # this run's live clock answer (see aether.core.run)
 
 
 class SessionService:
@@ -44,9 +30,9 @@ class SessionService:
             return False  # safe default: skip trade rather than run at unknown hours
 
     def _live_open(self):
-        run = _RUN.get()
+        run = run_cache()
         if run is None:
             return self._market_clock.is_open_now()
-        if "live_open" not in run:
-            run["live_open"] = self._market_clock.is_open_now()
-        return run["live_open"]
+        if _LIVE_OPEN not in run:
+            run[_LIVE_OPEN] = self._market_clock.is_open_now()
+        return run[_LIVE_OPEN]

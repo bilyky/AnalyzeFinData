@@ -181,7 +181,7 @@ class TestGameUsesTheService(unittest.TestCase):
         seen = []
         with mock.patch.object(runners, "_run_daily_management",
                                side_effect=lambda **kw: seen.append(__import__(
-                                   "aether.services.market_data.app", fromlist=["_RUN"])._RUN.get())):
+                                   "aether.core.run", fromlist=["run_cache"]).run_cache())):
             runners.run_daily_management(force=True)
         self.assertEqual(seen, [{}])  # inside a fresh scope
 
