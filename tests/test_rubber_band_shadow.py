@@ -11,7 +11,7 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts", "backtesting"))
 import aether_oracle as oracle  # noqa: E402
 import rubber_band_days_study as study  # noqa: E402
-from aether import ledgers, patterns, rule_shadow  # noqa: E402
+from aether import ledgers, marker_log, patterns, rule_shadow  # noqa: E402
 
 
 class TestRule(unittest.TestCase):
@@ -35,35 +35,38 @@ class TestRule(unittest.TestCase):
 
 class TestSignalEntries(unittest.TestCase):
     def test_record(self):
-        e = rule_shadow.record_signal("SPY", "2030-01-02", 500.0, 3, True)
-        self.assertEqual((e["rule"], e["source"], e["fired"], e["red_streak"]), ("R&D #138", "signal", True, 3))
+        e = marker_log.record("SPY", "2030-01-02", 500.0, 3, True, rule="R&D #138")
+        self.assertEqual((e["rule"], e["fired"], e["red_streak"]), ("R&D #138", True, 3))
 
     def test_score_dedupes_and_waits_for_the_next_bar(self):
         series = {"SPY": {"2030-01-02": 100.0, "2030-01-03": 102.0, "2030-01-06": 101.0, "2030-01-07": 99.99}}
-        entries = [rule_shadow.record_signal("SPY", "2030-01-02", 100.0, 2, False),
-                   rule_shadow.record_signal("SPY", "2030-01-02", 100.0, 3, True),     # same day, logged again: last wins
-                   rule_shadow.record_signal("SPY", "2030-01-03", 102.0, 0, False),
-                   rule_shadow.record_signal("SPY", "2030-01-07", 99.99, 3, True)]     # no next bar yet: skipped
-        s = rule_shadow.score_signals(entries, series)["SPY"]
+        entries = [marker_log.record("SPY", "2030-01-02", 100.0, 2, False, "R&D #138"),
+                   marker_log.record("SPY", "2030-01-02", 100.0, 3, True, "R&D #138"),      # same day, logged again: last wins
+                   marker_log.record("SPY", "2030-01-03", 102.0, 0, False, "R&D #138"),
+                   marker_log.record("SPY", "2030-01-07", 99.99, 3, True, "R&D #138"),      # no next bar yet: skipped
+                   marker_log.record("SPY", "2030-01-03", 102.0, 3, True, "R&D #999")]  # another marker: not counted
+        s = marker_log.score(entries, series, rule="R&D #138")["SPY"]
         self.assertEqual(s["fired"]["n"], 1)
         self.assertAlmostEqual(s["fired"]["mean"], 0.02)
         self.assertEqual(s["other"]["n"], 1)
         self.assertAlmostEqual(s["other"]["mean"], 101.0 / 102.0 - 1)
 
-    def test_buy_rule_score_ignores_signal_entries(self):
-        e = rule_shadow.record_signal("SPY", "2030-01-02", 100.0, 3, True)
-        out = rule_shadow.score([e], {"SPY": {"2030-01-02": 100.0, "2030-01-03": 101.0}}, horizons=(1,))
-        self.assertEqual(out[1]["would_hold_back"]["n"], 0)
-        self.assertEqual(out[1]["admitted_by_rule"]["n"], 0)
+    def test_log_read_roundtrip(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "m.jsonl"
+            marker_log.log([marker_log.record("QQQ", "2030-01-02", 1.0, 3, True, "R&D #138")], p)
+            self.assertEqual(marker_log.read(p)[0]["symbol"], "QQQ")
 
 
 class TestOracleSection(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
-        p = mock.patch.object(ledgers, "RULE_SHADOW_FILE", Path(self._tmp.name) / "shadow.jsonl")
-        p.start()
-        self.addCleanup(p.stop)
+        for name, f in (("MARKER_SHADOW_FILE", "markers.jsonl"), ("RULE_SHADOW_FILE", "buy_rules.jsonl")):
+            p = mock.patch.object(ledgers, name, Path(self._tmp.name) / f)
+            p.start()
+            self.addCleanup(p.stop)
 
     def bars(self, closes):
         dates = [f"2030-01-{d:02d}" for d in range(1, len(closes) + 1)]
@@ -76,14 +79,15 @@ class TestOracleSection(unittest.TestCase):
         self.assertIn("SPY", out)
         self.assertNotIn("QQQ</b>", out)
         self.assertIn("no action", out)
-        logged = rule_shadow.read()
+        logged = marker_log.read()
         self.assertEqual(sorted((e["symbol"], e["fired"]) for e in logged), [("QQQ", False), ("SPY", True)])
+        self.assertEqual(rule_shadow.read(), [])         # its own store: nothing in the buy-rule shadow log
 
     def test_quiet_day_logs_and_shows_nothing(self):
         data = {s: self.bars([10.0, 11.0, 12.0, 13.0]) for s in ("SPY", "QQQ")}
         with mock.patch.object(oracle.risk_utils, "_load_ohlcv_bars", side_effect=lambda s: data[s]):
             self.assertEqual(oracle.rubber_band_section(), "")
-        self.assertEqual(len(rule_shadow.read()), 2)
+        self.assertEqual(len(marker_log.read()), 2)
 
     def test_missing_bars_and_errors_never_raise(self):
         with mock.patch.object(oracle.risk_utils, "_load_ohlcv_bars", return_value=([], [], [], [])):

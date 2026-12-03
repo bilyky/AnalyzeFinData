@@ -15,6 +15,7 @@ FAILURE_RULES_PROPOSED_FILE = _DATA / "failure_dna_rules_proposed.json"  # a --r
 RETRO_REPORT_FILE = _DATA / "retrospective_report.txt"   # retrospective_analyzer human report
 PICK_LOG_FILE = _DATA / "pick_lists_log.jsonl"          # daily email pick lists -> aether/pick_eval scorecard
 RULE_SHADOW_FILE = _DATA / "rule_shadow.jsonl"
+MARKER_SHADOW_FILE = _DATA / "marker_shadow.jsonl"      # markers live record -> aether/marker_log (one writer)
 BREAKER_LAST_RUN_FILE = _DATA / "breaker_last_run.json"   # the breaker's verdict of its last run -> reports         # buy rules in shadow (plan T0.4) -> aether/rule_shadow scorer
 
 

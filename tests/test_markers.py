@@ -4,7 +4,7 @@ import unittest
 from unittest import mock
 
 import data_api
-from aether import markers, rule_shadow
+from aether import marker_log, markers
 
 RB = markers.MARKERS["rubber_band"]
 DATES = [f"2030-01-{d:02d}" for d in range(1, 12)]
@@ -53,7 +53,7 @@ class TestView(unittest.TestCase):
         def load(sym):
             loads.append(sym)
             return DATES, CLOSES, CLOSES, CLOSES
-        out = markers.view(load, [], rule_shadow.score_signals)
+        out = markers.view(load, marker_log)
         self.assertEqual(loads, ["SPY", "QQQ"])
         f = out["markers"][0]["funds"]
         self.assertEqual([x["fund"] for x in f], ["SPY", "QQQ"])
@@ -61,7 +61,7 @@ class TestView(unittest.TestCase):
 
     def test_record_today(self):
         data = {"SPY": (DATES[:5], CLOSES[:5]), "QQQ": (DATES, CLOSES)}
-        entries, fired = markers.record_today(lambda s: (data[s][0], [], [], data[s][1]), rule_shadow.record_signal)
+        entries, fired = markers.record_today(lambda s: (data[s][0], [], [], data[s][1]), marker_log)
         self.assertEqual([(e["symbol"], e["fired"], e["rule"]) for e in entries],
                          [("SPY", True, "R&D #138"), ("QQQ", False, "R&D #138")])
         self.assertEqual([(m.id, s, d) for m, s, d in fired], [("rubber_band", "SPY", "2030-01-05")])

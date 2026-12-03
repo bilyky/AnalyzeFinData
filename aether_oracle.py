@@ -12,7 +12,7 @@ import html
 
 import ai_portfolio_game
 import data_api
-from aether import buy_specs, drop_risk, earnings_calendar, margin_watch, markers, pick_eval, pick_lists, risk_utils, rule_shadow, sell_rules
+from aether import buy_specs, drop_risk, earnings_calendar, margin_watch, marker_log, markers, pick_eval, pick_lists, risk_utils, rule_shadow, sell_rules
 from aether.config import CFG
 from aether.risk_utils import calculate_atr, is_elite_breakout_candidate
 from aether_logger import get_logger as _get_logger
@@ -479,16 +479,15 @@ def rubber_band_section() -> str:
     every fund's last bar, and show a short note on the days one fires. No order, no advice to trade; the log is
     scored before any money follows it. Never raises."""
     try:
-        entries, fired = markers.record_today(risk_utils._load_ohlcv_bars, rule_shadow.record_signal)
-        rule_shadow.log(entries)
+        entries, fired = markers.record_today(risk_utils._load_ohlcv_bars, marker_log)
+        marker_log.log(entries)
         if not fired:
             return ""
-        logged = rule_shadow.read()
+        logged = marker_log.read()
         rows = []
         for m, sym, day in fired:
             dates, _h, _l, closes = risk_utils._load_ohlcv_bars(sym)
-            track = rule_shadow.score_signals(logged, {sym: dict(zip(dates, closes, strict=True))}, rule=m.rule,
-                                              h=m.horizon)
+            track = marker_log.score(logged, {sym: dict(zip(dates, closes, strict=True))}, rule=m.rule, h=m.horizon)
             t = (track.get(sym) or {}).get("fired") or {}
             so_far = (f"shadow so far: {t['n']} day(s), next day {t['mean'] * 100:+.2f}% on average"
                       if t.get("n") else "shadow so far: no scored days yet")

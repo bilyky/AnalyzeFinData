@@ -19,7 +19,7 @@ from scripts.backtesting import backtest_levels
 from aether import ai_buildout as _ai_buildout
 from aether import markers as _markers
 from aether import risk_utils as _aether_risk_utils
-from aether import rule_shadow as _rule_shadow
+from aether import marker_log as _marker_log
 from aether import decision_eval as _decision_eval
 from aether.config import CFG as _cfg
 import ai_portfolio_game
@@ -463,7 +463,7 @@ def read_markers() -> dict:
     recomputed from the bars, and the shadow log's score. Read-only; cached 60s."""
     def _load():
         try:
-            return _markers.view(_aether_risk_utils._load_ohlcv_bars, _rule_shadow.read(), _rule_shadow.score_signals)
+            return _markers.view(_aether_risk_utils._load_ohlcv_bars, _marker_log)
         except Exception as e:
             return {"markers": [], "error": str(e)}
     return _cached("markers", 60.0, _load)
