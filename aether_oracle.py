@@ -487,7 +487,7 @@ def rubber_band_section() -> str:
         rows = []
         for m, sym, day in fired:
             dates, _h, _l, closes = risk_utils._load_ohlcv_bars(sym)
-            track = marker_log.score(logged, {sym: dict(zip(dates, closes, strict=True))}, rule=m.rule, h=m.horizon)
+            track = markers.score_shadow(logged, {sym: dict(zip(dates, closes, strict=True))}, rule=m.rule, h=m.horizon)
             t = (track.get(sym) or {}).get("fired") or {}
             so_far = (f"shadow so far: {t['n']} day(s), next day {t['mean'] * 100:+.2f}% on average"
                       if t.get("n") else "shadow so far: no scored days yet")

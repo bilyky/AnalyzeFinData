@@ -1,6 +1,6 @@
 """The markers' live record (validation): one JSON line per marker, fund and bar, fired or not, in
 ``Data/marker_shadow.jsonl``. This module is that file's only writer; it is the JSON-lines adapter of the
-``markers.SignalLog`` port.
+``markers.SignalLog`` port. Storage only: the scoring is domain logic (``markers.score_shadow``).
 
 Planned home (named in plans/aether-services-progress.json): with ``aether/markers.py``, it moves into the research
 service when that service lands (S6, PR #334): markers -> ``domain/markers.py``, this file -> ``adapters/``.
@@ -46,22 +46,3 @@ def read(path=None) -> list:
             continue
     return out
 
-
-def score(entries: list, closes_by_symbol: dict, rule: str, h: int = 1) -> dict:
-    """Per symbol: the mean h-session return after the bars where the marker fired vs after the other logged bars.
-    One entry per (symbol, date) counts (the last one logged); bars whose h sessions haven't passed are skipped.
-    Descriptive only, with n."""
-    last = {}
-    for e in entries:
-        if e.get("rule") == rule and "fired" in e:
-            last[(e["symbol"], e["date"])] = e
-    out = {}
-    for (sym, date), e in sorted(last.items()):
-        series = closes_by_symbol.get(sym) or {}
-        days = sorted(d for d in series if d >= date)
-        if len(days) <= h or days[0] != date:
-            continue
-        r = series[days[h]] / series[days[0]] - 1
-        g = out.setdefault(sym, {"fired": [], "other": []})
-        g["fired" if e["fired"] else "other"].append(r)
-    return {s: {k: {"n": len(v), "mean": (sum(v) / len(v)) if v else None} for k, v in g.items()} for s, g in out.items()}
