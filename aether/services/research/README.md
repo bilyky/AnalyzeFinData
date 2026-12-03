@@ -29,8 +29,12 @@ run and by column name (R&D #78 S6, `plans/aether-services.md`, plan P9).
 `XLSX_FILE`. `steps.open_research_workbook` and `get_market_regime` read through it, so a daily
 run opens the workbook once.
 
-**Not moved yet:**
-- The `Short_Long` / Research price fallback in `send_daily_summary`, and the other report
-  readers. These are reporting, S10.
-- `aether/options.py`'s header lookup. It takes the snapshot from the run, and its own
-  by-name lookup stays until S8.
+**Not moved yet: other code that reads this sheet by position.** The end state is one map, so each
+of these moves onto `COLUMNS` / `ResearchRow`:
+- the scenario stages (`aether/scenario/steps.py`) and the game's own readers, in S8;
+- `workbook_read.research_rows` (it feeds the morning picks), `data_api`, `real_copilot`,
+  `external_intel` and `aether/data_completeness`, with the services that own them (S8, S10);
+- the `Short_Long` / Research price fallback in `send_daily_summary`, and the other report
+  readers (reporting, S10);
+- `aether/options.py`'s header lookup. It already gets the run's snapshot; its own by-name
+  lookup stays until S8.
