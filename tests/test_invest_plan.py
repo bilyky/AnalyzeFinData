@@ -233,3 +233,58 @@ class TestNotSure(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+RIDE = {"status": "paused_until_drop", "steps_left": 3, "step": {"SPY": 1000, "RSP": 1000},
+        "day_drop": 0.02, "under_last_buy": 0.05, "markers": ["rubber_band"]}
+RIDE_PLAN = {**PLAN, "steps": [], "ride": RIDE,
+             "fills": [{**_fill("2030-02-01", 1000, price=100.0), "hold": "long"}]}
+
+
+class TestRideDropTriggers(unittest.TestCase):
+    def ride_action(self, spy, qqq=FLAT, plan=RIDE_PLAN, today=TODAY):
+        r = ip.check(plan, today, {"SPY": spy, "RSP": FLAT, "QQQ": qqq})
+        return [a for a in r["actions"] if "RIDE" in a], r
+
+    def test_quiet_market_stays_paused(self):
+        acts, r = self.ride_action(FLAT)
+        self.assertEqual(acts, [])
+        self.assertTrue(any(n.startswith("ride paused until a drop (3 step(s) left)") for n in r["notes"]))
+
+    def test_a_2_percent_down_day(self):
+        acts, _ = self.ride_action(_bars([100.0] * 79 + [97.9]))
+        self.assertEqual(len(acts), 1)
+        self.assertIn("spy_day_drop", acts[0])
+        self.assertIn("buy ONE step (SPY $1,000, RSP $1,000)", acts[0])
+
+    def test_5_percent_under_the_last_buy_not_the_high(self):
+        slide = _bars([110.0] * 40 + [96.0 - 0.005 * k for k in range(40)])   # far under the 110 high, small days
+        acts, _ = self.ride_action(slide)
+        self.assertEqual(acts, [])                                        # 4% under the 100 buy: no trigger
+        deeper = _bars([110.0] * 40 + [95.0 - 0.005 * k for k in range(40)])
+        acts, _ = self.ride_action(deeper)
+        self.assertIn("spy_under_last_buy", acts[0])
+
+    def test_rubber_band_on_spy_or_qqq(self):
+        rb = _bars([100.0] * 75 + [101.0, 100.6, 100.3, 100.1, 100.0])        # 4 small reds: not exactly 3
+        acts, _ = self.ride_action(rb)
+        self.assertEqual(acts, [])
+        rb3 = _bars([100.0] * 76 + [101.0, 100.7, 100.4, 100.2])              # exactly 3 reds, each under 2%
+        acts, _ = self.ride_action(FLAT, qqq=rb3)
+        self.assertIn("rubber_band_QQQ", acts[0])
+        acts, _ = self.ride_action(rb3)
+        self.assertIn("rubber_band_SPY", acts[0])
+
+    def test_no_steps_left_or_not_paused(self):
+        drop = _bars([100.0] * 79 + [97.9])
+        done = {**RIDE_PLAN, "ride": {**RIDE, "steps_left": 0}}
+        self.assertEqual(self.ride_action(drop, plan=done)[0], [])
+        active = {**RIDE_PLAN, "ride": {**RIDE, "status": "active"}}
+        acts, r = self.ride_action(drop, plan=active)
+        self.assertEqual(acts, [])
+        self.assertFalse(any("ride paused" in n for n in r["notes"]))
+
+    def test_stale_bars_turn_the_buy_into_a_wait(self):
+        drop = _bars([100.0] * 79 + [97.9], end=D(2030, 3, 1))                # 2 sessions behind
+        r = ip.check(RIDE_PLAN, TODAY, {"SPY": drop, "RSP": _bars([100.0] * 80, end=D(2030, 3, 1)), "QQQ": FLAT})
+        self.assertTrue(any(a.startswith("WAIT (not sure): RIDE") for a in r["actions"]), r["actions"])

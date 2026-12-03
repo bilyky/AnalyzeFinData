@@ -54,7 +54,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 import console_safe  # noqa: E402
 import position_watch as pw  # noqa: E402
-from aether import market_calendar  # noqa: E402
+from aether import market_calendar, patterns  # noqa: E402
 from aether import risk_utils  # noqa: E402
 
 INDEX_FUNDS = {"SPY", "RSP"}
@@ -221,6 +221,38 @@ def fill_status(fills: list, prices: dict, index_stop: float, basis: str = "aver
     return out
 
 
+def ride_triggers(bars: dict, ride: dict, fills: list) -> tuple:
+    """A paused ride resumes one step on a drop (owner 2026-12-03: "any of 3"). On the last completed session:
+      spy_day_drop        SPY closed `day_drop` (2%) or more down on the day;
+      spy_under_last_buy  SPY closed `under_last_buy` (5%) or more under the last ride buy of SPY (not the high:
+                          SPY was already 5.2% under its 10-06 high when the ride paused);
+      rubber_band         the R&D #138 marker: the 3rd red close in a row on SPY or QQQ (patterns.rubber_band_day).
+    Returns (fired trigger names, a one-line status for the report)."""
+    spy = (bars.get("SPY") or {}).get("c") or []
+    fired, parts = [], []
+    if len(spy) >= 2:
+        day = spy[-1] / spy[-2] - 1
+        parts.append(f"SPY day {day:+.1%}")
+        if day <= -ride.get("day_drop", 0.02):
+            fired.append("spy_day_drop")
+    buys = sorted((f for f in fills if f.get("hold") == "long" and f["symbol"] == "SPY"), key=lambda f: f["date"])
+    if spy and buys:
+        last = buys[-1]["price"]
+        under = 1 - spy[-1] / last
+        where = f"{under:.1%} under" if under >= 0 else f"{-under:.1%} above"
+        parts.append(f"SPY {where} the last SPY buy {last:.2f} (trigger line {last * (1 - ride.get('under_last_buy', 0.05)):.2f})")
+        if under >= ride.get("under_last_buy", 0.05):
+            fired.append("spy_under_last_buy")
+    if "rubber_band" in ride.get("markers", ["rubber_band"]):
+        for sym in ("SPY", "QQQ"):
+            c = (bars.get(sym) or {}).get("c") or []
+            if c:
+                parts.append(f"{sym} red streak {patterns.red_close_streak(c)}")
+                if patterns.rubber_band_day(c[-(patterns.RUBBER_BAND_RED_N + 2):]):
+                    fired.append(f"rubber_band_{sym}")
+    return fired, ", ".join(parts)
+
+
 def check(plan: dict, today: datetime.date, bars: dict) -> dict:
     """bars: {symbol: position-watch bars or None} for SPY, RSP and every filled symbol."""
     rules = plan.get("rules", {})
@@ -302,6 +334,16 @@ def check(plan: dict, today: datetime.date, bars: dict) -> dict:
                              f"up after {ODDS_HORIZON} sessions {o['p_up']:.0%}, median {o['median']:+.1%}; "
                              f"within {ODDS_HORIZON}: -{ODDS_MOVE:.0%} first {o['p_down_first']:.0%}, "
                              f"+{ODDS_MOVE:.0%} first {o['p_up_first']:.0%}")
+    ride = plan.get("ride") or {}
+    if ride.get("status") == "paused_until_drop":
+        fired, status = ride_triggers(bars, ride, fills)
+        left = int(ride.get("steps_left", 0))
+        step = ", ".join(f"{k} ${v:,.0f}" for k, v in (ride.get("step") or {}).items())
+        if fired and left > 0:
+            actions.append(f"RIDE: drop trigger on {last_day} ({', '.join(fired)}): buy ONE step ({step}), limit near "
+                           f"the bid; {left} step(s) left, record the fill. [{status}]")
+        else:
+            notes.append(f"ride paused until a drop ({left} step(s) left): no trigger on {last_day} [{status}]")
     if doubts:                       # never act when not sure: every BUY/SELL waits for fresh data
         actions = [f"WAIT (not sure): {a}" for a in actions if not a.startswith("WAIT")] or actions
     total_cost = sum(f["shares"] * f["price"] for f in fstat)
@@ -319,6 +361,8 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     plan = load_plan(a.plan)
     syms = {"SPY", "RSP"} | {f["symbol"] for f in plan.get("fills", [])}
+    if (plan.get("ride") or {}).get("status") == "paused_until_drop":
+        syms.add("QQQ")             # the rubber-band trigger reads QQQ too
     bars = {s: pw.load_bars(s) for s in syms}
     if not bars.get("SPY"):
         _out("no SPY bars: refresh the price cache first")
