@@ -231,10 +231,6 @@ class TestNotSure(unittest.TestCase):
         self.assertTrue(all(a.startswith("WAIT") for a in r["actions"]), r["actions"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 RIDE = {"status": "paused_until_drop", "steps_left": 3, "step": {"SPY": 1000, "RSP": 1000},
         "day_drop": 0.02, "under_last_buy": 0.05, "markers": ["rubber_band"]}
 RIDE_PLAN = {**PLAN, "steps": [], "ride": RIDE,
@@ -288,3 +284,80 @@ class TestRideDropTriggers(unittest.TestCase):
         drop = _bars([100.0] * 79 + [97.9], end=D(2030, 3, 1))                # 2 sessions behind
         r = ip.check(RIDE_PLAN, TODAY, {"SPY": drop, "RSP": _bars([100.0] * 80, end=D(2030, 3, 1)), "QQQ": FLAT})
         self.assertTrue(any(a.startswith("WAIT (not sure): RIDE") for a in r["actions"]), r["actions"])
+
+    def test_exact_thresholds_fire(self):
+        ride = {**RIDE, "day_drop": 0.25, "under_last_buy": 0.25}              # exact in floating point
+        fills = RIDE_PLAN["fills"]
+        fired, _s, _d = ip.ride_triggers({"SPY": _bars([100.0] * 79 + [75.0]), "QQQ": FLAT}, ride, fills)
+        self.assertIn("spy_day_drop", fired)                                  # exactly -25% on the day
+        self.assertIn("spy_under_last_buy", fired)                            # exactly 25% under the 100 buy
+        fired, _s, _d = ip.ride_triggers({"SPY": _bars([100.0] * 79 + [75.01]), "QQQ": FLAT}, ride, fills)
+        self.assertEqual(fired, [])                                           # a hair above both lines
+
+    def test_the_last_long_spy_buy_is_the_reference(self):
+        fills = [{**_fill("2030-02-20", 1000, price=100.0), "hold": "long"},   # later in time, listed first
+                 {**_fill("2030-01-10", 1000, price=120.0), "hold": "long"},
+                 {**_fill("2030-02-25", 1000, price=200.0)},                    # not a ride lot: ignored
+                 {**_fill("2030-02-26", 1000, symbol="RSP", price=200.0), "hold": "long"}]   # not SPY: ignored
+        spy = _bars([100.0] * 40 + [96.0 - 0.005 * k for k in range(40)])     # ~4.2% under 100, far under 120 / 200
+        fired, status, _d = ip.ride_triggers({"SPY": spy, "QQQ": FLAT}, RIDE, fills)
+        self.assertNotIn("spy_under_last_buy", fired)
+        self.assertIn("4.2% under the last ride buy", status)
+
+    def test_a_stale_or_missing_marker_fund_is_a_doubt(self):
+        rb3 = _bars([100.0] * 76 + [101.0, 100.7, 100.4, 100.2], end=D(2030, 3, 1))   # QQQ 2 sessions behind
+        r = ip.check(RIDE_PLAN, TODAY, {"SPY": FLAT, "RSP": FLAT, "QQQ": rb3})
+        self.assertTrue(any("QQQ end before SPY" in d for d in r["doubts"]), r["doubts"])
+        self.assertFalse(any(a.startswith("RIDE") for a in r["actions"]))
+        r = ip.check(RIDE_PLAN, TODAY, {"SPY": _bars([100.0] * 79 + [97.9]), "RSP": FLAT})   # no QQQ at all
+        self.assertTrue(any("no price bars for QQQ" in d for d in r["doubts"]), r["doubts"])
+        self.assertTrue(any(a.startswith("WAIT (not sure): RIDE") for a in r["actions"]), r["actions"])
+
+    def test_unknown_marker_is_a_doubt(self):
+        plan = {**RIDE_PLAN, "ride": {**RIDE, "markers": ["no_such_marker"]}}
+        r = ip.check(plan, TODAY, {"SPY": FLAT, "RSP": FLAT, "QQQ": FLAT})
+        self.assertTrue(any("unknown marker" in d for d in r["doubts"]), r["doubts"])
+
+    def test_no_ride_buy_on_a_day_the_report_sells_an_index_lot(self):
+        fills = [{**_fill("2030-02-01", 1000, price=100.0), "hold": "long"},
+                 {**_fill("2030-02-02", 1000, price=100.0)}]                   # a plan lot (has a stop)
+        plan = {**RIDE_PLAN, "fills": fills}
+        crash = _bars([100.0] * 79 + [80.0])                                   # under the 8% stop, and a -20% day
+        r = ip.check(plan, TODAY, {"SPY": crash, "RSP": FLAT, "QQQ": FLAT})
+        self.assertTrue(any(a.startswith("SELL SPY") for a in r["actions"]), r["actions"])
+        self.assertFalse(any(a.startswith("RIDE") for a in r["actions"]), r["actions"])
+        self.assertTrue(any("no ride buy today" in n for n in r["notes"]), r["notes"])
+
+    def test_fired_with_no_steps_left_says_so(self):
+        done = {**RIDE_PLAN, "ride": {**RIDE, "steps_left": 0}}
+        acts, r = self.ride_action(_bars([100.0] * 79 + [97.9]), plan=done)
+        self.assertEqual(acts, [])
+        self.assertTrue(any("but no steps left" in n for n in r["notes"]), r["notes"])
+
+    def test_the_sign_of_the_thresholds_is_ignored(self):
+        plan = {**RIDE_PLAN, "ride": {**RIDE, "day_drop": -0.02}}             # written like wait_if_market_day
+        up_day = _bars([100.0] * 79 + [101.0])
+        self.assertEqual(self.ride_action(up_day, plan=plan)[0], [])           # a +1% day never fires
+        self.assertIn("spy_day_drop", self.ride_action(_bars([100.0] * 79 + [97.9]), plan=plan)[0][0])
+
+    def test_main_loads_the_marker_funds(self):
+        import json
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "plan.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(RIDE_PLAN, f)
+            loaded = []
+            with mock.patch.object(ip.pw, "load_bars", side_effect=lambda s: loaded.append(s) or FLAT), \
+                    mock.patch.object(ip, "_out"):
+                ip.main(["--plan", path])
+        self.assertIn("QQQ", loaded)
+        self.assertEqual(ip.ride_symbols(RIDE_PLAN), {"SPY", "QQQ"})
+        self.assertEqual(ip.ride_symbols({**RIDE_PLAN, "ride": {**RIDE, "status": "active"}}), set())
+        self.assertEqual(ip.ride_symbols(PLAN), set())
+
+
+
+if __name__ == "__main__":
+    unittest.main()
