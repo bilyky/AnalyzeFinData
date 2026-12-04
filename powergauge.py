@@ -833,6 +833,25 @@ def _load_credentials() -> tuple[str, str]:
     return email, password
 
 
+def _left_login_page(page, settle_ms: int = 2500) -> bool:
+    """True when the page is no longer on /login after a short settle (a logged-in profile is sent into
+    the app). Errors read as "still on /login", so the form path runs as before."""
+    try:
+        page.wait_for_timeout(settle_ms)
+        return page.evaluate("() => window.location.pathname") != "/login"
+    except Exception:
+        return False
+
+
+def _chaikin_page_state(page) -> str:
+    """The page's path and title, nothing typed: safe to log."""
+    try:
+        path = page.evaluate("() => window.location.pathname")
+        return f"path={path!r}, title={(page.title() or '')[:60]!r}"
+    except Exception as e:
+        return f"page state unavailable ({type(e).__name__})"
+
+
 LOGIN_NOTIFY_AFTER_S = 15.0   # tell the owner only when the login has not finished by itself
 
 
@@ -925,33 +944,45 @@ def _login_via_browser(headless: bool = False, human_wait_s: int | None = None, 
                 except Exception:
                     pass
 
-                email, password = _load_credentials()
-                page.fill('input[name="email"]', email)
-                page.fill('input[name="password"]', password)
-
-                # Wait for Turnstile to enable the submit button (auto-verifies with a warm
-                # profile; a human can click the widget in the rare cold-profile case).
-                # Shorten timeout in headless mode to enforce a true fast-fail and prevent hangs.
-                if human_wait_s and not headless:
-                    _pg_log.console(f"Waiting up to {human_wait_s}s for the login to finish: click Login "
-                                    "(or the Turnstile box) in the Chrome window...")
-                    how = _wait_for_login_or_submit(page, time.time() + human_wait_s, on_waiting=on_waiting)
-                    _pg_log.info(f"Chaikin login finished ({'by you' if how == 'human' else 'Turnstile passed, clicked'}).")
+                # A warm profile is still logged in: Chaikin sends /login straight into the app and the form
+                # never appears (PROD 2026-11-30 08:00: Page.fill timed out while the session probed valid).
+                # Then there is nothing to fill: let the app's own calls carry the session to on_request.
+                if _left_login_page(page):
+                    _pg_log.info(f"Chaikin: the profile is already logged in ({_chaikin_page_state(page)}); "
+                                 "capturing its session without the form.")
                 else:
-                    _pg_log.console("Waiting for Turnstile to complete (up to 60s — click the checkbox if it appears)...")
-                    turnstile_timeout = 10000 if headless else 60000
-                    page.wait_for_selector('button[type="submit"]:not([disabled])', timeout=turnstile_timeout)
-                    page.click('button[type="submit"]')
+                    email, password = _load_credentials()
+                    try:
+                        page.wait_for_selector('input[name="email"]', timeout=30000)
+                    except Exception:
+                        _pg_log.warning(f"Chaikin login form not shown: {_chaikin_page_state(page)}")
+                        raise
+                    page.fill('input[name="email"]', email)
+                    page.fill('input[name="password"]', password)
 
-                _pg_log.console("Waiting for login to complete (up to 60s)...")
-                try:
-                    login_timeout = 10000 if headless else 60000
-                    page.wait_for_function(
-                        "window.location.pathname !== '/login'",
-                        timeout=login_timeout
-                    )
-                except Exception:
-                    pass
+                    # Wait for Turnstile to enable the submit button (auto-verifies with a warm
+                    # profile; a human can click the widget in the rare cold-profile case).
+                    # Shorten timeout in headless mode to enforce a true fast-fail and prevent hangs.
+                    if human_wait_s and not headless:
+                        _pg_log.console(f"Waiting up to {human_wait_s}s for the login to finish: click Login "
+                                        "(or the Turnstile box) in the Chrome window...")
+                        how = _wait_for_login_or_submit(page, time.time() + human_wait_s, on_waiting=on_waiting)
+                        _pg_log.info(f"Chaikin login finished ({'by you' if how == 'human' else 'Turnstile passed, clicked'}).")
+                    else:
+                        _pg_log.console("Waiting for Turnstile to complete (up to 60s — click the checkbox if it appears)...")
+                        turnstile_timeout = 10000 if headless else 60000
+                        page.wait_for_selector('button[type="submit"]:not([disabled])', timeout=turnstile_timeout)
+                        page.click('button[type="submit"]')
+
+                    _pg_log.console("Waiting for login to complete (up to 60s)...")
+                    try:
+                        login_timeout = 10000 if headless else 60000
+                        page.wait_for_function(
+                            "window.location.pathname !== '/login'",
+                            timeout=login_timeout
+                        )
+                    except Exception:
+                        pass
 
                 # Stay on members.* and let the app fire its members-backend /api/* calls so
                 # on_request captures the live jsessionid/jwttoken/uuid contract.
