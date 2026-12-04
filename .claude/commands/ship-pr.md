@@ -59,7 +59,7 @@ pre-flight (test command, linters, commit conventions) comes from the repo's own
       - no store reached by a local path: put a port in front of the JSON/JSONL file;
       - no loose dicts where a value object fits.
 
-    Reviewers rate a miss 🟠.
+    Reviewers rate a miss 🟠. A procedural module outside its service, with a clean move named, is 🟡.
   - **Say it in the body:** an "Architecture fit" line naming the part of the plan the change
     follows, or the debt it adds and why it can't wait. #288 broke the first two rules (its memory
     in the game file, a second writer with its own backup and indent); #297 had to undo it. #289's

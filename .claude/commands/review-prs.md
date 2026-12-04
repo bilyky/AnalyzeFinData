@@ -143,7 +143,7 @@ git diff --stat origin/main...<head>     # scope       git show <head>:<path>   
 
       A miss is a **🟠**. A procedural module outside its service, with a clean move named, is a 🟡.
       Worked example: #329 (review 2026-12-02). Earnings labels were built as procedural functions in
-      `aether/`, beside the existing research service. The SEC client lived in a theme module and
+      `aether/`, beside the research service then in review (#334). The SEC client lived in a theme module and
       reported status through a module global, and the labels path sat in `ledgers.py`.
     - **One home per concept.** Prices, positions, stops, regime, config: use the existing service or
       port (or its planned home), never a new parallel copy, and call the owner instead of copying its
