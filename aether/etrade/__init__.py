@@ -139,6 +139,20 @@ def _et_is_weekend() -> bool:
     return datetime.datetime.fromtimestamp(time.time(), _ET).weekday() >= 5
 
 
+NETWORK_COOLDOWN_MIN = 15   # wait after a request-token network error (not counted as a strike)
+_LOGGED_ONCE: set = set()
+
+
+def _log_once(key: str, msg: str, level: str = "info") -> None:
+    """Log msg the first time key is seen in this process, then at DEBUG: the same state is asked about by
+    every caller (PROD 2026-11-30 05:45..08:48: 19 identical HARD-BLOCKED errors in 3 hours)."""
+    if key in _LOGGED_ONCE:
+        _log.debug(msg)
+        return
+    _LOGGED_ONCE.add(key)
+    getattr(_log, level)(msg)
+
+
 def _et_now() -> str:
     """Full ET timestamp (seconds) — stamps WHEN an auth verdict was computed (Temporal
     Zero-Trust: a status is only true as of its check time). Same unmocked physical clock."""
@@ -613,11 +627,10 @@ def _login_headless(ck: str, cs: str, username: str, password: str, env: str,
     # Checked BEFORE the cooldown clock so it binds even if the cooldown happens to have elapsed.
     if _is_blocked(_bstate):
         failures = _bstate["consecutive_failures"]
-        _log.error(
-            f"E*TRADE: automated re-auth HARD-BLOCKED after {failures} consecutive failures "
-            f"(>= threshold {_reauth_alert_threshold()}). Manual re-auth required: "
-            f"python scripts/diagnostics/test_etrade.py {env}"
-        )
+        _log_once(f"blocked:{env}",
+                  f"E*TRADE: automated re-auth HARD-BLOCKED after {failures} consecutive failures "
+                  f"(>= threshold {_reauth_alert_threshold()}). Manual re-auth required: "
+                  f"python scripts/diagnostics/test_etrade.py {env}", level="error")
         _maybe_alert_reauth_blocked(env, state=_bstate)
         return None
 
@@ -634,10 +647,27 @@ def _login_headless(ck: str, cs: str, username: str, password: str, env: str,
     # Arm the breaker BEFORE the browser (see _record_reauth_attempt): a hang/kill mid-attempt
     # never returns here, so only an up-front arm survives it. Success retracts; any other exit
     # (no verifier, exception, killed process) leaves the arm standing so we back off.
+    _state_before = dict(_bstate)
     _record_reauth_attempt(env)
     try:
         oauth = pyetrade.ETradeOAuth(ck, cs)
-        auth_url = oauth.get_request_token()
+        try:
+            auth_url = oauth.get_request_token()
+        except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as e:
+            # The network never reached E*TRADE, so no login was tried: the strike is taken back
+            # (PROD 2026-11-29 07:00: an outage's ConnectionError was the 2nd of 3 strikes). The
+            # backoff is NOT: a short network cooldown stays, so an outage doesn't turn every caller
+            # into another request-token call (#338 review: 5 calls -> 5 calls with no cooldown).
+            now = time.time()
+            state = dict(_state_before)
+            state["last_attempt"] = now
+            state["cooldown_until"] = max(float(_state_before.get("cooldown_until") or 0.0),
+                                          now + NETWORK_COOLDOWN_MIN * 60)
+            _save_reauth_state(state, env)
+            retry_at = datetime.datetime.fromtimestamp(state["cooldown_until"], _ET).strftime("%H:%M ET")
+            _log.warning(f"E*TRADE: request token not fetched ({type(e).__name__}): a network error, not "
+                         f"counted as a login failure; next automated try after {retry_at}.")
+            return None
         if totp_secret:
             verifier_code = _get_verifier_via_totp(
                 auth_url, username, password, totp_secret, headless=headless,
@@ -738,6 +768,14 @@ def _get_verifier_via_totp(auth_url, username, password, totp_secret, headless=T
             return ", ".join(parts)
         except Exception as e:   # diagnostics must never break the login path
             return f"page state unavailable ({type(e).__name__})"
+
+    def _visible_text(page, limit: int = 240) -> str:
+        """The page's visible text, collapsed and cut, with digit runs masked (no account numbers)."""
+        try:
+            txt = " ".join((page.inner_text("body", timeout=3000) or "").split())
+            return _re.sub(r"\d{4,}", "<digits>", txt)[:limit]
+        except Exception as e:
+            return f"text unavailable ({type(e).__name__})"
 
     def _fill_verified(page, sel, value, label):
         """Type into a field that renders from a skeleton then HYDRATES a moment later.
@@ -848,7 +886,14 @@ def _get_verifier_via_totp(auth_url, username, password, totp_secret, headless=T
             # OAuth authorize page → Accept → the verifier lives in an input's value.
             page.goto(auth_url, wait_until="domcontentloaded", timeout=30000)
             _snap(page, "03_authorize")
-            page.click(_ACCEPT_SEL, timeout=10000)
+            try:
+                page.click(_ACCEPT_SEL, timeout=10000)
+            except PWTimeout:
+                # PROD 2026-11-29: E*TRADE answered "Due to a logon delay or other issue, your
+                # authentication could not be completed" here, and our log only said "timeout".
+                _log.warning("  [TOTP] No Accept button on the authorize page. Page: %s | Text: %s",
+                             _page_state(page), _visible_text(page))
+                raise
             page.wait_for_timeout(600)
             _snap(page, "04_accept")
 
@@ -1451,7 +1496,16 @@ def get_tokens(env="sandbox", allow_browser=False, headless=False):
     if foreign:
         _log.warning(f"E*TRADE: the token file was saved on another machine ({foreign}); no automated "
                      "login on this one. Log in here by hand if this machine should trade.")
-    if not foreign and (os.path.exists(_BROWSER_STATE_PATH) or bool(getattr(CFG, "etrade_totp_secret", ""))):
+    # An ET weekend: nothing trades, and a token made now expires at midnight ET before Monday's
+    # open, so an automated login can only add a failure (PROD 2026-11-28/29: the weekend morning
+    # briefing's account read made 2 of the 3 failures that hard-blocked it). scheduled_reauth already
+    # skips these days; a person (allow_browser=True) still may log in.
+    weekend_skip = not allow_browser and _et_is_weekend()
+    if weekend_skip:
+        _log_once("weekend", f"E*TRADE: ET weekend: no automated login ({env}); the token is renewed "
+                             "only, and the Sunday-night run logs in for Monday.")
+    if not foreign and not weekend_skip and (os.path.exists(_BROWSER_STATE_PATH)
+                                             or bool(getattr(CFG, "etrade_totp_secret", ""))):
         # Anti-ban circuit breaker (single source of truth = etrade_reauth_state.json,
         # enforced inside _login_headless). Fast-fail here for a clean log + to skip the
         # renewer setup while the breaker is cooling down; _login_headless self-gates too,
@@ -1914,6 +1968,75 @@ def position_lots(tokens, symbol, account_key, env="sandbox") -> list:
     """The broker's tax lots of ``symbol`` in one account (raw PositionLot dicts). Read-only."""
     resp = get_accounts(tokens, env).get_portfolio_position_lot(symbol, account_key, resp_format="json")
     return _walk(resp, "PositionLot")
+
+
+def get_orders(tokens, env=None):
+    if env is None:
+        env = tokens.get("env", "sandbox")
+    ck, cs, _, _ = _load_config(env)
+    return pyetrade.ETradeOrder(ck, cs, tokens["oauth_token"], tokens["oauth_token_secret"], dev=(env == "sandbox"))
+
+
+def _et_time(ms) -> str | None:
+    """E*TRADE epoch milliseconds -> 'YYYY-MM-DD HH:MM' in New York time, None when missing."""
+    try:
+        ms = float(ms)
+    except (TypeError, ValueError):
+        return None
+    if ms <= 0:
+        return None
+    return datetime.datetime.fromtimestamp(ms / 1000, ZoneInfo("America/New_York")).strftime("%Y-%m-%d %H:%M")
+
+
+def normalize_orders(resp) -> list[dict]:
+    """Flat rows, one per order leg, from a list_orders response. Pure.
+
+    ``executed`` and ``avg_price`` are kept only when shares were filled: the broker fills those fields
+    with unrelated values on expired and cancelled orders (seen 2026-11-30)."""
+    rows = []
+    for order in _walk(resp, "Order"):
+        for d in order.get("OrderDetail") or []:
+            for leg in d.get("Instrument") or []:
+                filled = float(leg.get("filledQuantity") or 0)
+                rows.append({
+                    "order_id": order.get("orderId"),
+                    "placed": _et_time(d.get("placedTime")),
+                    "status": d.get("status"),
+                    "action": leg.get("orderAction"),
+                    "symbol": (leg.get("Product") or {}).get("symbol"),
+                    "security_type": (leg.get("Product") or {}).get("securityType"),
+                    "ordered": float(leg.get("orderedQuantity") or 0),
+                    "filled": filled,
+                    "avg_price": float(leg["averageExecutionPrice"]) if filled and leg.get("averageExecutionPrice") else None,
+                    "price_type": d.get("priceType"),
+                    "limit": float(d["limitPrice"]) if d.get("limitPrice") else None,
+                    "term": d.get("orderTerm"),
+                    "executed": _et_time(d.get("executedTime")) if filled else None,
+                })
+    return rows
+
+
+def list_orders(tokens, account_key, from_date=None, to_date=None, status=None, env="sandbox",
+                max_pages: int = 10) -> list[dict]:
+    """One account's orders as normalize_orders rows, newest first. Read-only (GET .../orders).
+
+    from_date / to_date: datetime.date or datetime (the broker wants both or neither). status: OPEN,
+    EXECUTED, CANCELLED, EXPIRED, ... Follows the response's marker up to max_pages pages of 100."""
+    def _dt(x):
+        if x is None or isinstance(x, datetime.datetime):
+            return x
+        return datetime.datetime(x.year, x.month, x.day)
+    if (from_date is None) != (to_date is None):
+        raise ValueError("list_orders: give both from_date and to_date, or neither")
+    api, rows, marker = get_orders(tokens, env), [], None
+    for _ in range(max_pages):
+        resp = api.list_orders(account_key, marker=marker, count=100, status=status,
+                               from_date=_dt(from_date), to_date=_dt(to_date), resp_format="json")
+        rows += normalize_orders(resp)
+        marker = ((resp or {}).get("OrdersResponse") or {}).get("marker")
+        if not marker:
+            break
+    return rows
 
 
 def _last_trade(container, key="All") -> float:

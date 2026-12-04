@@ -18,7 +18,9 @@ from pathlib import Path
 import aether_oracle
 from aether.utils import _to_float
 from aether.config import CFG
-from aether.bootstrap import STARTING_CAPITAL, bootstrap, market_data_service, market_ohlcv, market_prices
+from aether.bootstrap import (STARTING_CAPITAL, bootstrap, ledger_events, ledger_service, market_data_service,
+                              market_ohlcv, market_prices,
+                              research_source)
 from aether.services.market_data.api import MAX_STALE_DAYS, is_stale
 from aether.run_guard import DailyRunGuard, RunSkipped
 
@@ -43,6 +45,7 @@ import instruments
 from aether import options
 from aether.scenario import runners
 from aether.core import DEFAULT_PORTFOLIO
+from aether.services.portfolio.api import PositionClosed
 from aether.market_calendar import NYSE_HOLIDAYS, last_session_on_or_before  # NYSE_HOLIDAYS: re-export for tests
 from aether_logger import get_logger as _get_logger
 from aether.scoring import digit_sum_open_score as _digit_open_score
@@ -102,8 +105,7 @@ def _load_symbol_today_cache(symbol: str, today_str: str) -> dict:
 
 def check_failure_rules(symbol, pgr, score, z_score, industry, s10=0.0) -> tuple[bool, str]:
     """Check if the candidate matches any active toxic rules in Data/failure_dna_rules.json or dynamic filters."""
-    rules_file = ledgers.FAILURE_RULES_FILE
-    
+
     # ── Earnings-Shock Failure Gate (Pillar 1 Guard) ──
     # Programmatic, un-bypassable veto on any symbol that has just reported a massive earnings miss
     today_str = str(datetime.date.today())
@@ -116,11 +118,8 @@ def check_failure_rules(symbol, pgr, score, z_score, industry, s10=0.0) -> tuple
         if "missed by" in (eps_diff or "").lower() or warning_impact == "Very Bearish":
             return True, f"Earnings Shock Veto: {eps_diff or 'Very Bearish earnings'}"
 
-    if not rules_file.exists() or rules_file.stat().st_size == 0:
-        return False, ""
     try:
-        with open(rules_file, "r", encoding="utf-8") as f:
-            rules = json.load(f)
+        rules = ledger_service(log=_log).failure_rules()  # the ledger service owns the file (R&D #78 S7)
         for r in rules:
             field = r.get("field")
             condition = r.get("condition")
@@ -163,40 +162,15 @@ def check_failure_rules(symbol, pgr, score, z_score, industry, s10=0.0) -> tuple
 
 
 def log_closed_trade_dna(sym, pos, price, today_str):
-    """Log a completed trade's DNA signature to Data/trade_history_dna.json."""
+    """Log a completed trade's DNA signature to Data/trade_history_dna.json.
+
+    Publishes ``PositionClosed``; the ledger service's subscriber writes the record (R&D #78 S7)."""
     try:
         buy_dna = pos.get("buy_dna")
         if not buy_dna:
             return
-        
-        buy_date = buy_dna.get("buy_date", today_str)
-        pnl_pct = round(((price - pos["cost"]) / pos["cost"]) * 100, 2) if pos["cost"] else 0.0
-        
-        dna_file = ledgers.TRADE_DNA_FILE
-        dna_list = []
-        if dna_file.exists() and dna_file.stat().st_size > 0:
-            with open(dna_file, "r", encoding="utf-8") as f:
-                dna_list = json.load(f)
-                
-        b_date = datetime.date.fromisoformat(buy_date)
-        s_date = datetime.date.fromisoformat(today_str)
-        holding_days = (s_date - b_date).days
-        
-        dna_list.append({
-            "symbol": sym,
-            "buy_date": buy_date,
-            "sell_date": today_str,
-            "buy_price": pos["cost"],
-            "sell_price": price,
-            "qty": pos["qty"],
-            "pnl_pct": pnl_pct,
-            "holding_days": holding_days,
-            "buy_dna": buy_dna
-        })
-        
-        with open(dna_file, "w", encoding="utf-8") as f:
-            json.dump(dna_list, f, indent=4)
-        _log.info(f"Logged closed trade DNA for {sym} to trade_history_dna.json.")
+        event = PositionClosed(str(DEFAULT_PORTFOLIO), sym, pos["cost"], pos["qty"], price, buy_dna, today_str)
+        ledger_events(log=_log).publish([event])
     except Exception as e:
         _log.warning(f"Failed to log trade DNA: {e}")
 
@@ -649,13 +623,18 @@ def calculate_bubble_z_score(symbol: str):
     except Exception:
         return None
 
+def research_sheet():
+    """The Research sheet of XLSX_FILE as a read-once snapshot (research service, R&D #78 S6).
+    Built per call with the game's own workbook path, so a redirected XLSX_FILE (tests) applies."""
+    return research_source(path=XLSX_FILE, log=_log).load()
+
+
 def get_market_regime():
     """Query SPY momentum to dynamically determine the best strategy profile, adjusting for breadth divergence."""
     base_profile = "BALANCED"
     wb = None
     try:
-        wb = openpyxl.load_workbook(XLSX_FILE, read_only=True, data_only=True)
-        ws = wb["Research"]
+        ws = research_sheet()  # read once per run (research service, R&D #78 S6)
         for row in ws.iter_rows(min_row=2, values_only=True):
             if row[3] == "SPY":
                 base_profile = regime.base_profile(row[25])   # SPY Long60 (aether/regime.py)

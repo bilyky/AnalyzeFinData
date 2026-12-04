@@ -267,11 +267,10 @@ MUTANTS += [  # open_research_workbook (workbook gate)
     ("wbg: no alert", 'game.notify.send_email(f"ALERT: AI trades skipped', 'str(f"ALERT: AI trades skipped'),
     ("wbg: email error escapes", '        except Exception as e:\n            game._log.error(f"Could not send the stale-workbook',
      '        except KeyError as e:\n            game._log.error(f"Could not send the stale-workbook'),
-    ("wbg: writable workbook", 'read_only=True, data_only=True)\n    ws = wb["Research"]',
-     'read_only=False, data_only=True)\n    ws = wb["Research"]'),
-    ("wbg: formulas not values", 'read_only=True, data_only=True)\n    ws = wb["Research"]',
-     'read_only=True, data_only=False)\n    ws = wb["Research"]'),
-    ("wbg: wrong sheet", 'ws = wb["Research"]\n    return wb, ws', 'ws = wb["Short_Long"]\n    return wb, ws'),
+    # The read-only / cached-values / sheet-name mutants moved with the code to the research
+    # service's adapter (R&D #78 S6); tests/test_research_service.py pins those three.
+    ("wbg: sheet not from the research service", '    sheet = game.research_sheet()\n    return sheet, sheet',
+     '    sheet = None\n    return sheet, sheet'),
 ]
 
 

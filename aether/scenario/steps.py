@@ -1283,6 +1283,7 @@ def open_research_workbook(today):
             game._log.error(f"Could not send the stale-workbook alert: {e}")
         return
 
-    wb = game.openpyxl.load_workbook(game.XLSX_FILE, read_only=True, data_only=True)
-    ws = wb["Research"]
-    return wb, ws
+    # The research service reads the sheet once per run (R&D #78 S6); the snapshot stands in
+    # for both the workbook (``close()`` is a no-op) and the worksheet (``iter_rows``).
+    sheet = game.research_sheet()
+    return sheet, sheet

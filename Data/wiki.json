@@ -499,6 +499,17 @@
       "Never places an order and writes nothing"
     ]
   },
+  "order_check": {
+    "title": "Order Check",
+    "summary": "A read-only list of the broker's recent orders in every listed E*TRADE account: what was placed, filled, cancelled or expired, with the limit and the fill price. Answers \"did the step or the sale actually happen?\" from the broker instead of from memory.",
+    "origin": "OceanView check 2026-11-30: a planned buy was unrecorded and sell orders ended the day unfilled unnoticed; the E*TRADE client's order list was a stub.",
+    "body": "<p><code>scripts/monitoring/etrade_orders.py</code> reads each account's orders through the E*TRADE client (one GET per page, the shared token, no login) and prints them newest first, in New York time. An order that ended without a fill says so with its limit, so a sell limit set above the market shows up the same evening. Accounts are shown by their last 4 digits. Placing and cancelling orders stay unimplemented.</p>",
+    "config": [
+      "python scripts/monitoring/etrade_orders.py [--days 10] [--status EXPIRED] [--json]",
+      "ETradeClient(...).orders.list(account_id_key, from_date, to_date, status) for code",
+      "Never places, changes or cancels an order and writes nothing"
+    ]
+  },
   "rule_shadow": {
     "title": "Buy Rules in Shadow",
     "summary": "A rule that passed its study runs in shadow before it is wired: for every buy, the log records what the rule would have done, and a scorer later compares the names it would have held back with the ones it admitted. No decision changes.",
@@ -508,6 +519,19 @@
       "Log: Data/rule_shadow.jsonl (one writer: aether/rule_shadow.py)",
       "Rule in shadow: R&D #113 loss filter (aether/buy_specs.py)",
       "Scorer: rule_shadow.score(entries, closes_by_symbol)"
+    ]
+  },
+  "markers": {
+    "title": "Markers",
+    "summary": "Named market patterns a study found worth watching, kept for study and validation: they don't trade and add no score. The first is the <b>rubber band</b> (R&amp;D #138): the 3rd red close in a row on SPY or QQQ, after which the next day beat a normal day in 1999-2026.",
+    "origin": "Owner 2026-12-02: call them markers and save them for study and validation; also show them on the web UI. R&D #138 found the 1-day rubber band on SPY and confirmed it on QQQ.",
+    "body": "<p>Each marker is defined once in <code>aether/markers.py</code>: a pure rule on a fund's closes, the funds it watches, its horizon and the study behind it. It is used in three places. <b>Validation:</b> every Oracle run logs, per marker and fund, whether it fired on the last bar, in its own store <code>Data/marker_shadow.jsonl</code> (through <code>aether/marker_log.py</code>, its only writer, kept apart from the buy-rule log), and the scorer compares the next day after fired days with the other days. <b>Study:</b> the history is recomputed from the bars, so the record can be checked without waiting. <b>Display:</b> the web UI's <b>Research &rarr; Markers</b> tab shows today, the last two years (next day after it fired vs any day), the study's result, the shadow record and the recent firings, and a chart per fund with each firing coloured by what followed; the Oracle email adds a short note on the days one fires.</p><p class=\"mt-2\">Rubber band facts: SPY +0.17% next day vs a normal day (t 2.6, n 361; weak in 2015-2022), QQQ +0.38% (t 3.2, n 348; positive in all four eras); holding 2 or 5 days fails; the reverse (after 3 green closes) shows nothing. The study traded at the signal close; a buy at the next open is untested. A marker is not a trade rule: any wiring needs its own pre-registered bar and a shadow record that agrees.</p>",
+    "config": [
+      "aether/markers.py (registry, history, views); patterns.rubber_band_day (the rule)",
+      "Live record: Data/marker_shadow.jsonl via aether/marker_log.py (record, log, read), the storage adapter of the markers.SignalLog port; markers.score_shadow scores it",
+      "Web: GET /api/markers (data_api.read_markers, cached 60s); Research -> Markers",
+      "Oracle email: the Markers note on days a marker fires; no order path",
+      "Charts: the Markers tab draws each fund's last ~250 closes with a point per firing (green next day up, red down, grey not known yet); python -m aether.marker_chart <marker> <symbol> --out file.png draws the same on price bars"
     ]
   },
   "margin_watch": {

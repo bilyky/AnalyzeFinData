@@ -97,6 +97,20 @@ class StopChanged(DomainEvent):
     reason: str
 
 
+@dataclass(frozen=True)
+class PositionClosed(DomainEvent):
+    """A position was sold in full. The trade-DNA ledger subscribes (R&D #78 S7).
+
+    ``buy_dna`` is the position's stored buy-time research facts (a dict, as stored)."""
+    portfolio_id: str
+    symbol: str
+    cost: Any
+    qty: Any
+    price: Any
+    buy_dna: Any
+    sell_date: str
+
+
 @dataclass
 class Position:
     """An open position. Entity: its identity is its symbol (the key in ``Portfolio.positions``)."""
