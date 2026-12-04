@@ -644,5 +644,6 @@ def red_close_streak(closes) -> int:
 
 def rubber_band_day(closes) -> bool:
     """R&D #138: the last close is the 3rd red close in a row (exactly 3, as the study counted events).
-    The study found the next day beat a normal day on SPY and QQQ; it runs in shadow, it is not a trade rule."""
+    The study found the next day beat a normal day on SPY and QQQ. It runs in shadow and places nothing; the owner's
+    paused ride (scripts/monitoring/invest_plan.py) uses it as one of three manual buy triggers (owner 2026-12-03)."""
     return red_close_streak(closes) == RUBBER_BAND_RED_N

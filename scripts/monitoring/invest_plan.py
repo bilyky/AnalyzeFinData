@@ -54,7 +54,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 import console_safe  # noqa: E402
 import position_watch as pw  # noqa: E402
-from aether import market_calendar  # noqa: E402
+from aether import market_calendar, markers, patterns  # noqa: E402
 from aether import risk_utils  # noqa: E402
 
 INDEX_FUNDS = {"SPY", "RSP"}
@@ -221,6 +221,63 @@ def fill_status(fills: list, prices: dict, index_stop: float, basis: str = "aver
     return out
 
 
+def ride_triggers(bars: dict, ride: dict, fills: list) -> tuple:
+    """A paused ride resumes one step on a drop (owner 2026-12-03: "any of 3"). On the last completed session:
+      spy_day_drop        SPY closed `day_drop` (2%) or more down on the day;
+      spy_under_last_buy  SPY closed `under_last_buy` (5%) or more under the last ride buy of SPY (not the high,
+                          which SPY was already well under when the ride paused);
+      <marker>_<fund>     a marker from aether/markers.MARKERS (by id in `markers`; default: the R&D #138 rubber
+                          band), on each fund it watches, read through the registry (funds, rule, lookback).
+    Thresholds are magnitudes (a sign is ignored). A marker fund with no bars, or bars that end before SPY's, is a
+    doubt, not a silent skip; an unknown marker id is a doubt.
+    Planned home (plans/aether-services-progress.json, S8): a pure policy in the trading service; this script stays
+    the CLI that loads the bars and the private plan.
+    Returns (fired trigger names, a one-line status for the report, doubts)."""
+    spy_b = bars.get("SPY") or {}
+    spy = spy_b.get("c") or []
+    spy_last = (spy_b.get("days") or [None])[-1]
+    fired, parts, doubts = [], [], []
+    if len(spy) >= 2:
+        day = spy[-1] / spy[-2] - 1
+        parts.append(f"SPY day {day:+.1%}")
+        if day <= -abs(ride.get("day_drop", 0.02)):
+            fired.append("spy_day_drop")
+    buys = sorted((f for f in fills if f.get("hold") == "long" and f["symbol"] == "SPY"), key=lambda f: f["date"])
+    if spy and buys:
+        last = buys[-1]["price"]
+        line = abs(ride.get("under_last_buy", 0.05))
+        under = 1 - spy[-1] / last
+        where = f"{under:.1%} under" if under >= 0 else f"{-under:.1%} above"
+        parts.append(f"SPY {where} the last ride buy (trigger at {line:.0%} under)")
+        if under >= line:
+            fired.append("spy_under_last_buy")
+    for mid in ride.get("markers", ["rubber_band"]):
+        m = markers.MARKERS.get(mid)
+        if m is None:
+            doubts.append(f"unknown marker {mid!r} in the plan's ride block")
+            continue
+        for sym in m.funds:
+            b = bars.get(sym)
+            if not b or not b.get("c"):
+                doubts.append(f"no price bars for {sym}: the {m.name.lower()} trigger can't be checked")
+                continue
+            if spy_last and b["days"][-1] < spy_last:
+                doubts.append(f"price bars for {sym} end before SPY's ({spy_last}): refresh first")
+                continue
+            parts.append(f"{sym} red streak {patterns.red_close_streak(b['c'])}")
+            if m.detect(b["c"][-m.lookback:]):
+                fired.append(f"{mid}_{sym}")
+    return fired, ", ".join(parts), doubts
+
+
+def ride_symbols(plan: dict) -> set:
+    """The extra funds a paused ride's markers watch (loaded by main)."""
+    ride = plan.get("ride") or {}
+    if ride.get("status") != "paused_until_drop":
+        return set()
+    return {f for mid in ride.get("markers", ["rubber_band"]) for f in getattr(markers.MARKERS.get(mid), "funds", ())}
+
+
 def check(plan: dict, today: datetime.date, bars: dict) -> dict:
     """bars: {symbol: position-watch bars or None} for SPY, RSP and every filled symbol."""
     rules = plan.get("rules", {})
@@ -302,6 +359,24 @@ def check(plan: dict, today: datetime.date, bars: dict) -> dict:
                              f"up after {ODDS_HORIZON} sessions {o['p_up']:.0%}, median {o['median']:+.1%}; "
                              f"within {ODDS_HORIZON}: -{ODDS_MOVE:.0%} first {o['p_down_first']:.0%}, "
                              f"+{ODDS_MOVE:.0%} first {o['p_up_first']:.0%}")
+    ride = plan.get("ride") or {}
+    if ride.get("status") == "paused_until_drop":
+        fired, status, ride_doubts = ride_triggers(bars, ride, fills)
+        doubts += ride_doubts
+        left = int(ride.get("steps_left", 0))
+        step = ", ".join(f"{k} ${v:,.0f}" for k, v in (ride.get("step") or {}).items())
+        selling = [a for a in actions if a.startswith("SELL")]
+        if fired and left > 0 and selling:
+            notes.append(f"ride: drop trigger on {last_day} ({', '.join(fired)}), but this report also says to sell an "
+                         f"index lot: no ride buy today (a loss sale and a buy of the same fund within 30 days is a "
+                         f"wash sale, and the two calls contradict) [{status}]")
+        elif fired and left > 0:
+            actions.append(f"RIDE: drop trigger on {last_day} ({', '.join(fired)}): buy ONE step ({step}), limit near "
+                           f"the bid; {left} step(s) left, record the fill. [{status}]")
+        elif fired:
+            notes.append(f"ride: drop trigger on {last_day} ({', '.join(fired)}), but no steps left [{status}]")
+        else:
+            notes.append(f"ride paused until a drop ({left} step(s) left): no trigger on {last_day} [{status}]")
     if doubts:                       # never act when not sure: every BUY/SELL waits for fresh data
         actions = [f"WAIT (not sure): {a}" for a in actions if not a.startswith("WAIT")] or actions
     total_cost = sum(f["shares"] * f["price"] for f in fstat)
@@ -319,6 +394,7 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     plan = load_plan(a.plan)
     syms = {"SPY", "RSP"} | {f["symbol"] for f in plan.get("fills", [])}
+    syms |= ride_symbols(plan)      # the funds a paused ride's markers watch (QQQ for the rubber band)
     bars = {s: pw.load_bars(s) for s in syms}
     if not bars.get("SPY"):
         _out("no SPY bars: refresh the price cache first")

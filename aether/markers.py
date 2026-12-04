@@ -1,7 +1,8 @@
 """Markers: named market patterns kept for study and validation (owner 2026-12-02: "call them signals or markers and
 save them for study, and validation; also show them on the web UI").
 
-A marker is a pure rule on a fund's closes that a study found worth watching. It does not trade and adds no score.
+A marker is a pure rule on a fund's closes that a study found worth watching. It places no order and adds no score;
+the owner's paused ride (scripts/monitoring/invest_plan.py) may name one as a manual buy trigger (2026-12-03).
 Each marker is defined once here, with the study behind it, and is used in three places:
 
   * the live record (validation): each Oracle run logs, per fund, whether the marker fired on the last bar, through
