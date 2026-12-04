@@ -22,6 +22,7 @@ from typing import Protocol
 from aether import patterns
 
 HISTORY_DAYS = 504          # the table's recent window: about two years of sessions
+CHART_DAYS = 250            # the chart's window: about one year of sessions
 
 
 class SignalLog(Protocol):
@@ -84,7 +85,15 @@ def fund_view(marker: Marker, dates: list, closes: list, shadow_score: dict | No
             "red_streak": patterns.red_close_streak(closes),
             "recent": {"from": dates[start], "fired": _mean([e["next_pct"] for e in fired]), "all_days": _mean(all_days)},
             "recent_events": list(reversed(fired))[:12],
+            "chart": chart_series(marker, dates, closes),
             "shadow": shadow_score or {}}
+
+
+def chart_series(marker: Marker, dates: list, closes: list, days: int = CHART_DAYS) -> dict:
+    """The last `days` closes and every firing in that window, with its outcome (for the web chart and the PNG)."""
+    start = max(0, len(closes) - days)
+    events = [e for e in history(marker, dates, closes) if e["date"] >= dates[start]] if closes else []
+    return {"dates": dates[start:], "closes": closes[start:], "events": events}
 
 
 def view(load_bars, signal_log: SignalLog) -> dict:
