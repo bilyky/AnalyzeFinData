@@ -352,6 +352,11 @@ It replaces `get_live_prices` and the unused copy in `scenario/prices.py`.
    fixed in #251.) The per-run scope moved from `market_data` to `aether.core.run`, so both
    services share it.
 8. **S7 `ledger`:** DNA, decision log and failure rules as event subscribers.
+
+   **Order of the S7 PRs:** (1) the ledger service: the trade-DNA ledger written by a `PositionClosed`
+   subscriber (the game publishes the event until S8), and the failure rules read through it; (2) the
+   circuit breaker's trigger records, which also fixes its overwrite of an unreadable ledger, the
+   `bootstrap_dna` rebuild, and the decision log.
 9. **S8 `trading`:** `StrategyProfile`, the policies and the spec sets, then `DailyRunService`
    replacing the scenario stages one group per PR (settle/queued, exits, entries, deploy). The
    `Portfolio` methods replace the dict mutation. The run builds its `MarketSession` once and passes it
