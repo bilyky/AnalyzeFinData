@@ -684,6 +684,9 @@ document.addEventListener("click", (e) => {
     const aiBuildout = $("research-ai_buildout");
     if (aiBuildout) aiBuildout.classList.toggle("hidden", sub !== "ai_buildout");
     if (sub === "ai_buildout") loadAiBuildout();
+    const markersPanel = $("research-markers");
+    if (markersPanel) markersPanel.classList.toggle("hidden", sub !== "markers");
+    if (sub === "markers") loadMarkers();
     if (sub === "predictions" && !_reservesLoaded) {
         // Set the flag only after the fetch resolves, so a failed load retries
         // on the next click instead of leaving the table permanently empty.
@@ -813,6 +816,90 @@ async function loadAiBuildout() {
                 <td class="text-xs mut">${esc(r.name || "")}</td>
             </tr>`).join("")
             : `<tr><td colspan="12" class="text-center text-slate-500 py-6">No rows.</td></tr>`;
+    } catch (e) {
+        meta.textContent = `Failed to load: ${e.message}`;
+        body.innerHTML = "";
+    }
+}
+
+// Markers (aether/markers.py): each marker on each fund, today, the recent record from the bars, the shadow log,
+// and a chart per fund: the last ~250 closes with a point on each firing (green: next day up, red: down, grey: open).
+const _markerCharts = {};
+function drawMarkerChart(id, ch) {
+    const ctx = $(id);
+    if (!ctx || !ch || !(ch.dates || []).length || typeof Chart === "undefined") return;
+    const at = Object.fromEntries(ch.dates.map((d, i) => [d, i]));
+    const pts = (ch.events || []).filter((e) => e.date in at).map((e) => ({ x: e.date, y: e.close, next: e.next_pct }));
+    const colour = (v) => (v === null || v === undefined) ? "#9ca3af" : (v > 0 ? "#22c55e" : "#ef4444");
+    const cfg = {
+        type: "line",
+        data: {
+            labels: ch.dates,
+            datasets: [
+                { label: "Close", data: ch.closes, borderColor: "#60a5fa", borderWidth: 1.2, pointRadius: 0, tension: 0.1 },
+                { label: "Fired", type: "scatter", data: pts, pointRadius: 5, pointHoverRadius: 7,
+                  pointBackgroundColor: pts.map((p) => colour(p.next)), pointBorderColor: pts.map((p) => colour(p.next)) },
+            ],
+        },
+        options: {
+            animation: false,
+            plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => c.datasetIndex === 1
+                ? `fired ${c.raw.x}: next day ${c.raw.next === null || c.raw.next === undefined ? "not known yet" : (c.raw.next > 0 ? "+" : "") + Number(c.raw.next).toFixed(2) + "%"}`
+                : `close ${c.parsed.y}` } } },
+            scales: {
+                x: { type: "category", ticks: { color: "#64748b", maxTicksLimit: 8 }, grid: { color: "rgba(51,65,85,0.3)" } },
+                y: { ticks: { color: "#64748b" }, grid: { color: "rgba(51,65,85,0.3)" } },
+            },
+        },
+    };
+    if (_markerCharts[id]) _markerCharts[id].destroy();
+    _markerCharts[id] = new Chart(ctx, cfg);
+}
+
+async function loadMarkers() {
+    const body = $("markers-body");
+    const meta = $("markers-meta");
+    const pct = (v) => (v === null || v === undefined) ? "—" : (v > 0 ? "+" : "") + Number(v).toFixed(2) + "%";
+    try {
+        const d = await api("/api/markers");
+        const ms = d.markers || [];
+        meta.textContent = d.error ? `Failed to load: ${d.error}`
+            : "A marker is a pattern a study found worth watching. It does not trade. The recent record is recomputed "
+              + "from the bars; the shadow record is what the live log saw since the marker went live.";
+        body.innerHTML = ms.map((m) => `
+            <div class="card mb-3">
+                <div class="font-semibold">${esc(m.name)} <span class="mut text-xs">${esc(m.rule)} · ${esc(m.status)} · ${esc(m.horizon)}-day horizon</span></div>
+                <div class="text-xs mut mb-2">${esc(m.describe)}</div>
+                <table class="data-table text-sm">
+                    <thead><tr><th>Fund</th><th>Last bar</th><th title="Did the marker fire on the last bar?">Today</th>
+                        <th title="Red closes in a row ending at the last bar">Red streak</th>
+                        <th title="Mean next-day return after the days it fired, last ~2 years">After fired (2y)</th>
+                        <th title="Mean next-day return over every day of the same window">Any day (2y)</th>
+                        <th title="The study's result over 1999-2026">Study</th>
+                        <th title="Live shadow log: next day after fired days vs other logged days">Shadow</th></tr></thead>
+                    <tbody>${(m.funds || []).map((f) => {
+                        const r = f.recent || {}, fi = r.fired || {}, al = r.all_days || {};
+                        const sf = (f.shadow || {}).fired, so = (f.shadow || {}).other;
+                        const sh = sf && sf.n ? `${sf.n} fired: ${pct(sf.mean * 100)} vs ${so && so.n ? pct(so.mean * 100) : "—"}` : "no scored days yet";
+                        return `<tr>
+                            <td class="font-semibold cursor-pointer hover:text-blue-400" data-open="${esc(f.fund)}">${esc(f.fund)}</td>
+                            <td class="text-xs">${esc(f.last_bar || "—")}</td>
+                            <td class="${f.fired_today ? "font-bold text-amber-400" : "mut"}">${f.fired_today ? "FIRED" : "—"}</td>
+                            <td>${esc(f.red_streak ?? "—")}</td>
+                            <td class="${cls(fi.mean_pct)}">${pct(fi.mean_pct)} <span class="mut text-xs">n ${esc(fi.n ?? 0)}</span></td>
+                            <td class="${cls(al.mean_pct)}">${pct(al.mean_pct)}</td>
+                            <td class="text-xs">${esc(f.study || "—")}</td>
+                            <td class="text-xs">${esc(sh)}</td></tr>`;
+                    }).join("")}</tbody>
+                </table>
+                <div class="grid md:grid-cols-2 gap-3 mt-3">${(m.funds || []).map((f) => `
+                    <div><div class="text-xs mut mb-1">${esc(f.fund)}: last ~250 sessions · <span style="color:#22c55e">&#9679;</span> next day up · <span style="color:#ef4444">&#9679;</span> down · <span style="color:#9ca3af">&#9679;</span> not known yet</div>
+                    <canvas id="marker-chart-${esc(m.id)}-${esc(f.fund)}" height="140"></canvas></div>`).join("")}</div>
+                <div class="text-xs mut mt-2">Recent firings: ${(m.funds || []).map((f) =>
+                    `<b>${esc(f.fund)}</b> ` + ((f.recent_events || []).map((e) =>
+                        `${esc(e.date)} <span class="${cls(e.next_pct)}">${pct(e.next_pct)}</span>`).join(", ") || "none")).join(" · ")}</div>
+            </div>`).join("") || `<div class="text-slate-500 py-6">No markers.</div>`;
+        ms.forEach((m) => (m.funds || []).forEach((f) => drawMarkerChart(`marker-chart-${m.id}-${f.fund}`, f.chart)));
     } catch (e) {
         meta.textContent = `Failed to load: ${e.message}`;
         body.innerHTML = "";

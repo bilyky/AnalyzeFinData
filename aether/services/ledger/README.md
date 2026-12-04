@@ -1,8 +1,10 @@
 # ledger service
 
 **Purpose:** the learning records the game keeps about itself (R&D #78 S7, `plans/aether-services.md`):
-- the closed-trade DNA ledger (`Data/trade_history_dna.json`);
-- the failure rules learned from it (`Data/failure_dna_rules.json`).
+- the closed-trade DNA ledger (`Data/trade_history_dna.json`): this service writes the closed-trade
+  records;
+- the failure rules learned from it (`Data/failure_dna_rules.json`): read-only here.
+  `retrospective_analyzer.py` writes them, or the proposed file on a `--report` run (#344 review).
 
 File paths live in `aether/ledgers.py` (one home; the test harness redirects them there).
 
@@ -31,6 +33,8 @@ publishes it. From S8, the trading service's unit of work publishes the portfoli
   ledger itself;
 - the `bootstrap_dna` rebuild;
 - the decision log (`aether/decision_eval.py`).
+- the failure-rules writes, which move behind the service (a `save`) so it owns the file it reads.
+  Today `retrospective_analyzer.py` writes it directly.
 
 **Known risk:** if the ledger is unreadable, the breaker's writer starts from an empty list and
 then writes, so one broken file would be replaced by a single trigger record. Not changed here; the
