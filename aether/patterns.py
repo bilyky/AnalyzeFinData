@@ -625,3 +625,24 @@ def pattern_summary(ohlcv_ts: dict, date_str: str):
     text_parts.extend(mo_names)
 
     return pattern_score, ' '.join(text_parts)
+
+
+# --- R&D #138: the 1-day rubber band on index funds (shadow only) ------------------------------
+RUBBER_BAND_RED_N = 3       # the study's event: the close that makes it exactly 3 red closes in a row
+
+
+def red_close_streak(closes) -> int:
+    """How many closes in a row, ending at the last one, closed below the close before (a flat close ends it)."""
+    n = 0
+    for i in range(len(closes) - 1, 0, -1):
+        if closes[i] < closes[i - 1]:
+            n += 1
+        else:
+            break
+    return n
+
+
+def rubber_band_day(closes) -> bool:
+    """R&D #138: the last close is the 3rd red close in a row (exactly 3, as the study counted events).
+    The study found the next day beat a normal day on SPY and QQQ; it runs in shadow, it is not a trade rule."""
+    return red_close_streak(closes) == RUBBER_BAND_RED_N

@@ -12,7 +12,7 @@ import html
 
 import ai_portfolio_game
 import data_api
-from aether import buy_specs, drop_risk, earnings_calendar, margin_watch, pick_eval, pick_lists, risk_utils, rule_shadow, sell_rules
+from aether import buy_specs, drop_risk, earnings_calendar, margin_watch, marker_log, markers, pick_eval, pick_lists, risk_utils, rule_shadow, sell_rules
 from aether.config import CFG
 from aether.risk_utils import calculate_atr, is_elite_breakout_candidate
 from aether_logger import get_logger as _get_logger
@@ -474,20 +474,48 @@ def margin_section(accts_data=None) -> str:
         return ""
 
 
+def rubber_band_section() -> str:
+    """Markers in shadow (aether/markers.py; the first is R&D #138's rubber band on SPY / QQQ): log every marker on
+    every fund's last bar, and show a short note on the days one fires. No order, no advice to trade; the log is
+    scored before any money follows it. Never raises."""
+    try:
+        entries, fired = markers.record_today(risk_utils._load_ohlcv_bars, marker_log)
+        marker_log.log(entries)
+        if not fired:
+            return ""
+        logged = marker_log.read()
+        rows = []
+        for m, sym, day in fired:
+            dates, _h, _l, closes = risk_utils._load_ohlcv_bars(sym)
+            track = markers.score_shadow(logged, {sym: dict(zip(dates, closes, strict=True))}, rule=m.rule, h=m.horizon)
+            t = (track.get(sym) or {}).get("fired") or {}
+            so_far = (f"shadow so far: {t['n']} day(s), next day {t['mean'] * 100:+.2f}% on average"
+                      if t.get("n") else "shadow so far: no scored days yet")
+            rows.append(f"<li><b>{html.escape(sym)}</b> {html.escape(m.name.lower())} ({html.escape(day)}): "
+                        f"{html.escape(m.describe)} Study: {html.escape(m.study.get(sym, ''))}; {so_far}.</li>")
+        return ("<div style='font-size: 12px; color: #8b949e; padding: 8px 2px; border-top: 1px solid #30363d;'>"
+                "<b>Markers (shadow, no action):</b><ul style='margin: 4px 0;'>" + "".join(rows) +
+                "</ul>The studies traded at that close; a buy at today's open was not tested. Tracked here, and on the "
+                "web UI (Research &rarr; Markers), before any money follows them.</div>")
+    except Exception as e:
+        _oracle_log.warning(f"[Markers] skipped: {e}")
+        return ""
+
+
 def run_oracle_advisory():
     """Main entry point to fetch and compile the Oracle advisory report."""
     try:
         data = _read_accounts()                 # one broker read, shared by the audit and the margin watch
         if data is None:                        # the read failed: no second attempt, no advice
-            return _unavailable_html()
+            return _unavailable_html() + rubber_band_section()
         acct = get_oracle_account(data)
         if acct is None:
-            return _unavailable_html() + margin_section(data)
+            return _unavailable_html() + margin_section(data) + rubber_band_section()
         sells, holds = audit_oracle_portfolio(acct)
         held_back = []
         buys = get_oracle_buy_candidates(acct, held_back)
         pick_eval.log_picks(pick_lists.ORACLE_BUYS, buys[:3])    # what the email shows
-        return generate_oracle_html(acct, sells, holds, buys, held_back) + margin_section(data)
+        return generate_oracle_html(acct, sells, holds, buys, held_back) + margin_section(data) + rubber_band_section()
     except Exception as e:
         _oracle_log.error("Fatal failure running AETHER Oracle advisory", exc_info=True)
         return f"<div style='color:#ff7b72; padding:20px; border:1px solid #f85149; background:#1c1313;'>AETHER Oracle Advisory failed to run today: {e}</div>"

@@ -17,6 +17,9 @@ from datetime import datetime, date, timedelta
 from pathlib import Path
 from scripts.backtesting import backtest_levels
 from aether import ai_buildout as _ai_buildout
+from aether import markers as _markers
+from aether import risk_utils as _aether_risk_utils
+from aether import marker_log as _marker_log
 from aether import decision_eval as _decision_eval
 from aether.config import CFG as _cfg
 import ai_portfolio_game
@@ -453,6 +456,17 @@ def read_ai_buildout(theme: str = _ai_buildout.DEFAULT_THEME) -> dict:
         except Exception as e:
             return {"as_of": None, "theme": theme, "rows": [], "error": str(e)}
     return _cached(f"theme_watch:{theme}", 60.0, _load)
+
+
+def read_markers() -> dict:
+    """Markers for study and validation (aether/markers.py): each marker on each fund, today, its recent record
+    recomputed from the bars, and the shadow log's score. Read-only; cached 60s."""
+    def _load():
+        try:
+            return _markers.view(_aether_risk_utils._load_ohlcv_bars, _marker_log)
+        except Exception as e:
+            return {"markers": [], "error": str(e)}
+    return _cached("markers", 60.0, _load)
 
 
 # ── Research sheet (full screener output) ──────────────────────────────────────
