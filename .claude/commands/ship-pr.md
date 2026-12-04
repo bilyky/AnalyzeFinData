@@ -44,6 +44,22 @@ pre-flight (test command, linters, commit conventions) comes from the repo's own
     new `_pkg()`-style lookup.
   - **Use the owner's API, not its constants or paths.** Another module's file name, format or
     backup folder copied into your code is a second home for it.
+  - **Build new code in its target service, ready to run on its own** (owner, 2026-12-02: "provide
+    encapsulation, I do not want to rewrite code if we deploy in k8s").
+    - **Where it goes:** new functionality goes into `aether/services/<name>/`, wired in `bootstrap`:
+      - `api.py` with frozen DTOs;
+      - a pure `domain/` holding the value objects;
+      - `Protocol` ports in `ports.py`;
+      - the I/O in `adapters/`.
+
+      If the service doesn't exist yet, the body names it and the plan step that moves the code, and
+      the code is shaped so the move is only a re-home.
+    - **What breaks in a separate pod:**
+      - no module globals that carry state between calls: return a status with the result;
+      - no store reached by a local path: put a port in front of the JSON/JSONL file;
+      - no loose dicts where a value object fits.
+
+    Reviewers rate a miss 🟠. A procedural module outside its service, with a clean move named, is 🟡.
   - **Say it in the body:** an "Architecture fit" line naming the part of the plan the change
     follows, or the debt it adds and why it can't wait. #288 broke the first two rules (its memory
     in the game file, a second writer with its own backup and indent); #297 had to undo it. #289's

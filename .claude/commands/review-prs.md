@@ -127,6 +127,24 @@ git diff --stat origin/main...<head>     # scope       git show <head>:<path>   
       its inputs passed in. A rule that reads files, the clock or the network inside the decision, or
       changes a shared dict deep in a procedural stage where it could return a value, is a 🟡 (🟠 if
       it also writes state).
+    - **New code is born in the target shape, ready to run as its own service.** Owner, 2026-12-02:
+      "it should support it and provide encapsulation, I do not want to rewrite code if we deploy in
+      k8s". New functionality goes into its service (`aether/services/<name>/`: `api.py` with frozen
+      DTOs, a pure `domain/`, `Protocol` ports, `adapters/`, wired in `bootstrap`) when that service
+      exists. When it doesn't yet, the body names the service and the plan step that moves the code
+      there, and the code is shaped so the move is a re-home, not a rewrite. Check what would break in
+      a separate process or pod:
+      - module globals that carry state from one call to the next (a "last status" side channel, or a
+        once-per-process flag the caller depends on);
+      - a store reached by a local path instead of a port (a JSON or JSONL file is fine as the
+        adapter, not as the contract);
+      - loose dicts where the plan names a value object;
+      - callers reaching past the `api`.
+
+      A miss is a **🟠**. A procedural module outside its service, with a clean move named, is a 🟡.
+      Worked example: #329 (review 2026-12-02). Earnings labels were built as procedural functions in
+      `aether/`, beside the research service then in review (#334). The SEC client lived in a theme module and
+      reported status through a module global, and the labels path sat in `ledgers.py`.
     - **One home per concept.** Prices, positions, stops, regime, config: use the existing service or
       port (or its planned home), never a new parallel copy, and call the owner instead of copying its
       file name, format or backup policy.
