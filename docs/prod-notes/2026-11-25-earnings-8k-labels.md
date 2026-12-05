@@ -1,6 +1,6 @@
 # Earnings press-release labels (R&D #98 Part B data), nightly task
 
-New: `aether/earnings_8k.py`, entry point `scripts/monitoring/earnings_8k_labels.py`, task `AETHER_Earnings8K` (daily 18:30).
+New: the research service's `LabelReleases` use case (`aether/services/research/earnings_app.py`, wired by `aether.bootstrap.research_earnings`), entry point `scripts/monitoring/earnings_8k_labels.py`, task `AETHER_Earnings8K` (daily 18:30). The script path and its arguments are the same as in the first version of this PR.
 
 ## What it does
 
