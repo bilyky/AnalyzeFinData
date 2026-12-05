@@ -179,11 +179,11 @@ class _AccountsInterface:
 
 
 class _OrdersInterface:
-    """Order placement — EXTENSION STUB (Phase 3).
+    """Orders. ``list`` is read-only and live; placement and cancel are an EXTENSION STUB (Phase 3).
 
     The contract intentionally takes a client ``idempotency_token`` so a retried
-    request can never double-fill. No live order code exists in AETHER today; these
-    raise until deliberately implemented (order placement is real money — it stays
+    request can never double-fill. No order-changing code exists in AETHER today; place
+    and cancel raise until deliberately implemented (order placement is real money — it stays
     an explicit, reviewed step, never an accidental capability).
     """
 
@@ -199,8 +199,10 @@ class _OrdersInterface:
     def cancel(self, account_id_key: str, order_id: str):
         raise NotImplementedError("Order cancel not implemented (Phase 3).")
 
-    def list(self, account_id_key: str):
-        raise NotImplementedError("Order list not implemented (Phase 3).")
+    def list(self, account_id_key: str, from_date=None, to_date=None, status: Optional[str] = None,
+             tokens: Optional[dict] = None) -> list:
+        """One account's orders (flat rows, see ``list_orders``). Read-only: a GET, no order changes."""
+        return _pkg.list_orders(self._c._tokens(tokens), account_id_key, from_date, to_date, status, self._c.env)
 
 
 class _AlertsInterface:

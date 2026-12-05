@@ -1,0 +1,1 @@
+"""Ledger adapters: JSON files."""

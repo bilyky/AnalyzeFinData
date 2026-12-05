@@ -104,7 +104,8 @@ class TotpPageStateTest(unittest.TestCase):
     def test_page_state_logs_no_field_values(self):
         src = open(os.path.join(os.path.dirname(__file__), "..", "aether", "etrade", "__init__.py"),
                    encoding="utf-8").read()
-        body = src[src.index("    def _page_state(page)"):src.index("    def _fill_verified(")]
+        # Up to the next helper: _visible_text (12-01) reads visible text, which never holds typed values.
+        body = src[src.index("    def _page_state(page)"):src.index("    def _visible_text(")]
         self.assertNotIn("input_value", body)
         self.assertNotIn(".fill(", body)
         self.assertNotIn("inner_text", body)

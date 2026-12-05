@@ -14,19 +14,26 @@ from pathlib import Path
 
 from aether.core import DEFAULT_PORTFOLIO, Clock, EventBus, StorageError, SystemClock
 from aether.services.portfolio.adapters.json_repository import JsonPortfolioRepository, PortfolioFile
+from aether import ledgers
+from aether.services.ledger.adapters.json_files import JsonFailureRules, JsonTradeLedger
+from aether.services.ledger.api import LedgerService
 from aether.services.market_data.adapters.etrade_clock import EtradeMarketClock
 from aether.services.market_data.adapters.ohlcv_json import JsonOhlcvStore
 from aether.services.market_data.adapters.prices import EtradeQuotes, GooglePrices, OhlcvCloses
 from aether.services.market_data.api import OhlcvService, PriceService, SessionService
 from aether.services.portfolio.adapters.json_queries import JsonPortfolioQueries
+from aether.services.research.adapters.openpyxl_source import OpenpyxlResearchSource
 from aether.services.portfolio.adapters.legacy_state import LegacyStateGateway
 from aether.services.portfolio.adapters.memory import InMemoryPortfolioQueries, InMemoryPortfolioRepository
-from aether.services.portfolio.api import PortfolioQueries, PortfolioRepository, PortfolioService
+from aether.services.portfolio.api import (PortfolioQueries, PortfolioRepository, PortfolioService,
+                                           PositionClosed)
 
 PORTFOLIO_STORE_ENV = "AETHER_PORTFOLIO_STORE"
 STARTING_CAPITAL = 10000.0
 
-__all__ = ["App", "LegacyStateGateway", "PortfolioFile", "bootstrap", "default_portfolio_files", "market_data_service", "market_ohlcv", "market_prices",
+__all__ = ["App", "LegacyStateGateway", "PortfolioFile", "bootstrap", "default_portfolio_files", "ledger_events", "ledger_service", "market_data_service", "market_ohlcv",
+           "market_prices",
+           "research_source",
            "portfolio_store_kind"]
 
 # The checkout's Data/ folder, where the game keeps its state today. This is the one place
@@ -80,6 +87,28 @@ def market_ohlcv(*, symbol_dir, repair, attempted: set, sma, log=None) -> OhlcvS
     call (``rapidapi.repair_missing``); the game passes both (and its once-per-process heal guard)
     until the folder has one home for all modules (a follow-up)."""
     return OhlcvService(JsonOhlcvStore(symbol_dir), repair, attempted, sma=sma, log=log)
+
+
+def research_source(*, path, log=None):
+    """The screener's Research sheet, read once per run (R&D #78 S6). ``path`` is the workbook;
+    the game passes its own ``XLSX_FILE`` until the workbook path has one home."""
+    return OpenpyxlResearchSource(path, log=log)
+
+
+def ledger_service(*, log=None) -> LedgerService:
+    """The ledger service over the files named in ``aether.ledgers`` (read at call time, so the
+    test harness's redirect applies)."""
+    return LedgerService(JsonTradeLedger(ledgers.TRADE_DNA_FILE), JsonFailureRules(ledgers.FAILURE_RULES_FILE),
+                         log=log)
+
+
+def ledger_events(*, log=None) -> EventBus:
+    """An event bus with the ledger's subscribers: ``PositionClosed`` -> the trade-DNA record.
+    Transitional (R&D #78 S7): the game publishes through it until the trading service's unit of
+    work publishes the portfolio's own events (S8)."""
+    bus = EventBus()
+    bus.subscribe(PositionClosed, ledger_service(log=log).record_closed_trade)
+    return bus
 
 
 def bootstrap(*, clock: Clock | None = None, portfolio_repository: PortfolioRepository | None = None,
