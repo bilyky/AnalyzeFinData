@@ -141,7 +141,9 @@ class DbTokenStore(TokenStore):
         if not tokens:
             return None
         if tokens.get("issued_date_et") != p._et_today():
-            p._log.info("Shared E*TRADE token is from a previous trading day — re-authenticating...")
+            # ET weekend: expected (no automated login then), so DEBUG; see FileTokenStore.load.
+            (p._log.debug if p._et_is_weekend() else p._log.info)(
+                "Shared E*TRADE token is from a previous trading day — re-authenticating...")
             return None
         age_min = max(0.0, p.time.time() - tokens.get("saved_at", 0)) / 60
         p._log.info(f"Shared E*TRADE token found ({age_min:.0f} min old, issued today ET).")

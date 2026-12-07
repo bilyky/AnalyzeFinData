@@ -1200,7 +1200,6 @@ def deploy_capital(state, prices, rules, ws, top_buys, available_slots, min_cash
                                 new_transactions.append(tx)
 
                                 game._log.info(f"🛡️ [Pyramiding Scale-In] Added {add_qty} shares to {sym} @ ${current_px:.2f} (Blended Cost: ${blended_cost:.2f})")
-                                game._log.info(f"🛡️ [Pyramiding Scale-In] Added {add_qty} shares to {sym} @ ${current_px:.2f}")
             # ───────────────────────────────────────────────────────────
 
             # ── Dynamic Covered Call Writing (R&D #26): Generate weekly premium cash-flow ──
