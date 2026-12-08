@@ -38,3 +38,39 @@ of these moves onto `COLUMNS` / `ResearchRow`:
   readers (reporting, S10);
 - `aether/options.py`'s header lookup. It already gets the run's snapshot; its own by-name
   lookup stays until S8.
+
+## Earnings press-release labels (R&D #98 Part B, PR #329)
+
+Nightly task `AETHER_Earnings8K` (`scripts/monitoring/earnings_8k_labels.py`) labels each SEC 8-K
+item 2.02 press release with the configured `cheap` AI tier: results, guidance, tone. Research data
+only; nothing in the trade run reads it.
+
+**Public API (`api.py`, 0.2.0):** `LabelReleases` (the use case), the frozen value objects
+`EarningsEvent`, `ReleaseLabel`, `LabelRecord`, `FetchResult`, `LabelAnswer`, the ports below,
+`PROMPT_VERSION`, `DEFAULT_MAX` and `exit_code(summary)`.
+
+- **`domain/earnings.py`** (pure): `pick_exhibit_ranked` (exhibit-99 name, else a press/release/
+  earnings name, else the largest other document), `html_to_text`, `parse_label`, the queue
+  `due` (recent reports newest first, then the 2021+ backfill oldest first; reports with transient
+  failures go last and drop out after `MAX_TRANSIENT`), `progress`, `transient_tries`,
+  `failure_status`, the fixed prompt `SYSTEM` and `PROMPT_VERSION`.
+- **`earnings_app.py`:** `LabelReleases.run(max_n, today=, refresh_history=)`: due -> fetch ->
+  label -> append. An SEC block or an AI skip writes nothing and ends the run. The prompt holds
+  only the release text (no ticker or date); each row records the provider, the model and the
+  pick rank.
+- **Ports (`ports.py`):** `FilingSource` (`blocked()`, `index()`, `document()`, each returning a
+  `FetchResult` with its status), `LabelStore` (`read()`, `append()`), `Labeller`
+  (`label(system, text) -> LabelAnswer`), `EarningsCalendar` (`refresh()`, `load()`, `status()`).
+- **Adapters:** `sec_edgar.SecEdgarFilings`, `labels_jsonl.JsonlLabelStore` (the one writer of
+  `Data/earnings_8k_labels.jsonl`), `ai_labeller.AiStepLabeller` (`ai_step`, cheap tier),
+  `earnings_calendar.EarningsHistoryCalendar`.
+- **Wiring:** `aether.bootstrap.research_earnings()`; it reads `ledgers.EARNINGS_8K_LABELS_FILE`
+  when called, so the test harness's redirect applies.
+
+**Follow-ups (not in #329):**
+- Move the EDGAR client out of `aether/ai_buildout.py` into `adapters/sec_edgar.py`, returning
+  `(data, status)` with no module globals; `ai_buildout` and its other consumers then import it.
+  Today the adapter reads the client's `last_fetch_status()` / `sec_blocked()` right after each
+  call and returns the status with the data, so the port has no side channel.
+- Move `aether/earnings_history.py` (the report dates, `Data/earnings_history.json`) into this
+  service behind `EarningsCalendar`.
