@@ -5,6 +5,7 @@ replacement timing, the concentration floor, each branch of the decision, the ta
 with the wash-sale window, and the RETRO scoring and journal.
 """
 import datetime
+import json
 import math
 import os
 import sys
@@ -254,6 +255,15 @@ class TestRetroAndJournal(unittest.TestCase):
             self.assertEqual([(x["date"], x["action"]) for x in rows], [("d1", "HOLD"), ("d2", "TRIM")])
             self.assertEqual(rows[-1]["lessons"], ["stale bars"])
 
+    def test_retro_scores_one_call_per_price_bar(self):
+        j = [{"date": "2030-01-02", "bar": "2030-01-02", "price": 100.0, "action": "HOLD", "replacements": {"SPY": 100.0}},
+             {"date": "2030-01-03", "bar": "2030-01-02", "price": 99.0, "action": "WAIT", "replacements": {"SPY": 100.0}},
+             {"date": "2030-01-06", "bar": "2030-01-02", "price": 98.0, "action": "WAIT", "replacements": {"SPY": 100.0}},
+             {"date": "2030-01-07", "bar": "2030-01-07", "price": 90.0, "action": "TRIM", "replacements": {"SPY": 100.0}}]
+        r = pw.retro(j, 95.0, {"SPY": 100.0}, today="2030-01-09", bar="2030-01-08")
+        self.assertEqual([s["date"] for s in r["scored"]], ["2030-01-02", "2030-01-07"])   # repeats on 01-02 skipped
+        self.assertEqual(r["hit_rate"], 0.0)          # HOLD lagged (-5% vs 0%); TRIM then outran (+5.6% vs 0%)
+
     def test_journal_append_and_lesson(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = os.path.join(tmp, "x", "INTC_journal.jsonl")
@@ -393,6 +403,40 @@ class TestRun(unittest.TestCase):
         self.assertIn("not sure: live quote unavailable: using the last close", r["call"]["reasons"])
         r = self._run(call=trim, pack=(10, 500.0, {"health": "failed"}))
         self.assertEqual(r["call"]["action"], "WAIT")
+
+    def test_a_stale_bar_is_not_recorded_again(self):
+        from aether import position_watch_store as store
+        jpath = store.journal_path("INTC", self._tmp.name)
+        bar = pw.load_bars("INTC")["days"][-1]
+        yesterday = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
+        prev = {"date": yesterday, "bar": bar, "price": 1.0, "action": "HOLD", "replacements": {"SPY": 1.0}}
+        pw.append_journal(jpath, prev)
+        with mock.patch.object(pw, "_pack_holdings", return_value=(10, 500.0, {"health": "ok"})), \
+                mock.patch.object(pw, "_live_price", return_value=None):
+            r = pw.run("INTC", journal=True, config_path=self.cfg)
+        self.assertFalse(r["journaled"])
+        self.assertIn(f"same price bar ({bar})", r["journal_note"])
+        self.assertEqual(len(pw.read_journal(jpath)), 1)                       # nothing appended
+        with mock.patch.object(pw, "_out") as out:
+            pw.print_report(r)
+        self.assertTrue(any("journal: not recorded" in c.args[0] for c in out.call_args_list))
+        older = {**prev, "bar": "2000-01-03"}                                   # the last call had an older bar
+        with open(jpath, "w", encoding="utf-8") as f:
+            f.write(json.dumps(older) + "\n")
+        with mock.patch.object(pw, "_pack_holdings", return_value=(10, 500.0, {"health": "ok"})), \
+                mock.patch.object(pw, "_live_price", return_value=None):
+            r = pw.run("INTC", journal=True, config_path=self.cfg)
+        self.assertTrue(r["journaled"])
+        self.assertEqual(len(pw.read_journal(jpath)), 2)
+        today_same_bar = {**prev, "date": datetime.date.today().isoformat(), "lessons": ["keep me"]}
+        with open(jpath, "w", encoding="utf-8") as f:
+            f.write(json.dumps(today_same_bar) + "\n")
+        with mock.patch.object(pw, "_pack_holdings", return_value=(10, 500.0, {"health": "ok"})), \
+                mock.patch.object(pw, "_live_price", return_value=None):
+            r = pw.run("INTC", journal=True, config_path=self.cfg)
+        self.assertTrue(r["journaled"])                                       # a second run today replaces today's entry
+        rows = pw.read_journal(jpath)
+        self.assertEqual((len(rows), rows[0]["lessons"]), (1, ["keep me"]))
 
     def test_retro_skips_todays_call(self):
         with mock.patch.object(pw, "retro", wraps=pw.retro) as retro:
