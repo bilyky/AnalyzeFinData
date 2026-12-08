@@ -29,6 +29,8 @@ import datetime
 import json
 import sys
 
+import requests
+
 from aether import position_watch_store as store
 from aether.etrade.client import ETradeClient
 from aether.lots_refresh import et_date
@@ -126,9 +128,18 @@ def harvest_list(rows: list, sale: datetime.date, rates: dict | None = None, sch
 
 
 # ── live read (thin adapter; read-only) ─────────────────────────────────────────────────────────
-def live_rows(client=None, always: tuple = ()) -> list:
+def _lots_missing(e: Exception) -> bool:
+    """The broker had no lots for this request: HTTP 404, or an empty body (204) that doesn't parse. Seen 2026-12-08:
+    one account's lots read came back 404 and stopped the whole list. Anything else (auth, rate limit) is real."""
+    if isinstance(e, requests.HTTPError):
+        return getattr(e.response, "status_code", None) == 404
+    return isinstance(e, ValueError)
+
+
+def live_rows(client=None, always: tuple = (), skipped: list | None = None) -> list:
     """Every lot of every position that is below cost in some account (and of the ``always`` symbols, whose loss
-    lots can be sold on their own), through the ETradeClient facade."""
+    lots can be sold on their own), through the ETradeClient facade. A symbol whose lots the broker can't find in an
+    account (404 / empty) is left out and added to ``skipped`` as (symbol, last4, reason), never silently."""
     client = client or ETradeClient("production", role="data")
     keys = client.accounts.account_keys()
     positions = client.accounts.positions()
@@ -139,7 +150,15 @@ def live_rows(client=None, always: tuple = ()) -> list:
         sym, last4 = str(p["symbol"]).upper(), str(p.get("account_last4") or "")
         if (sym not in losers and sym not in always) or last4 not in keys:
             continue
-        for raw in client.accounts.position_lots(sym, keys[last4]):
+        try:
+            lots = client.accounts.position_lots(sym, keys[last4])
+        except (requests.HTTPError, ValueError) as e:
+            if not _lots_missing(e):
+                raise
+            if skipped is not None:
+                skipped.append((sym, last4, type(e).__name__ if isinstance(e, ValueError) else "HTTP 404"))
+            continue
+        for raw in lots:
             row = lot_row(raw, sym, last4)
             if row:
                 rows.append(row)
@@ -166,11 +185,13 @@ def main(argv=None) -> int:
     rates = _rates(cfg)
     watched = str(cfg.get("symbol") or "").upper()
     scheduled = {watched: list(cfg.get("acquisition_dates") or [])} if watched else {}
-    lst = harvest_list(live_rows(always=(watched,) if watched else ()), sale, rates, scheduled,
+    skipped: list = []
+    lst = harvest_list(live_rows(always=(watched,) if watched else (), skipped=skipped), sale, rates, scheduled,
                        lot_level=(watched,) if watched else ())
+    not_read = [{"symbol": s, "account": last4, "reason": r} for s, last4, r in skipped]
     if a.json:
         sys.stdout.write(json.dumps({"sale_date": sale.isoformat(), "rates": rates, "note": NOT_CHECKED,
-                                     "list": lst}, indent=1) + "\n")
+                                     "list": lst, "lots_not_read": not_read}, indent=1) + "\n")
         return 0
     sys.stdout.write(f"Harvest list for a sale on {sale} (rates ST {rates['st_rate']:.1%}, LT {rates['lt_rate']:.1%};"
                      f" estimates, not advice)\n")
@@ -188,6 +209,9 @@ def main(argv=None) -> int:
                          f"  value ${s['value']:>9,.0f}  ST loss ${s['st_loss']:>9,.0f}  LT loss ${s['lt_loss']:>9,.0f}"
                          f"  tax value ${s['tax_value']:>7,.0f}  buy back after {s['buy_back_after']}"
                          f"{'  [' + '; '.join(flags) + ']' if flags else ''}\n")
+    if not_read:
+        sys.stdout.write("  LOTS NOT READ (the broker had none for these; they are missing from the list): "
+                         + ", ".join(f"{x['symbol']} ...{x['account']} ({x['reason']})" for x in not_read) + "\n")
     tot = sum(s["tax_value"] for s in lst)
     sys.stdout.write(f"  total tax value ${tot:,.0f} across {len(lst)} symbols. Note: {NOT_CHECKED}.\n")
     return 0
