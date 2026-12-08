@@ -22,7 +22,12 @@ from aether.services.market_data.adapters.ohlcv_json import JsonOhlcvStore
 from aether.services.market_data.adapters.prices import EtradeQuotes, GooglePrices, OhlcvCloses
 from aether.services.market_data.api import OhlcvService, PriceService, SessionService
 from aether.services.portfolio.adapters.json_queries import JsonPortfolioQueries
+from aether.services.research.adapters.ai_labeller import AiStepLabeller
+from aether.services.research.adapters.earnings_calendar import EarningsHistoryCalendar
+from aether.services.research.adapters.labels_jsonl import JsonlLabelStore
 from aether.services.research.adapters.openpyxl_source import OpenpyxlResearchSource
+from aether.services.research.adapters.sec_edgar import SecEdgarFilings
+from aether.services.research.api import LabelReleases
 from aether.services.portfolio.adapters.legacy_state import LegacyStateGateway
 from aether.services.portfolio.adapters.memory import InMemoryPortfolioQueries, InMemoryPortfolioRepository
 from aether.services.portfolio.api import (PortfolioQueries, PortfolioRepository, PortfolioService,
@@ -33,7 +38,7 @@ STARTING_CAPITAL = 10000.0
 
 __all__ = ["App", "LegacyStateGateway", "PortfolioFile", "bootstrap", "default_portfolio_files", "ledger_events", "ledger_service", "market_data_service", "market_ohlcv",
            "market_prices",
-           "research_source",
+           "research_earnings", "research_source",
            "portfolio_store_kind"]
 
 # The checkout's Data/ folder, where the game keeps its state today. This is the one place
@@ -93,6 +98,14 @@ def research_source(*, path, log=None):
     """The screener's Research sheet, read once per run (R&D #78 S6). ``path`` is the workbook;
     the game passes its own ``XLSX_FILE`` until the workbook path has one home."""
     return OpenpyxlResearchSource(path, log=log)
+
+
+def research_earnings(*, log=None) -> LabelReleases:
+    """The earnings press-release labeller (R&D #98 Part B): SEC EDGAR filings, the cheap AI tier
+    through ``ai_step``, and the labels file named in ``aether.ledgers`` (read at call time, so the
+    test harness's redirect applies)."""
+    return LabelReleases(SecEdgarFilings(), JsonlLabelStore(ledgers.EARNINGS_8K_LABELS_FILE), AiStepLabeller(),
+                         EarningsHistoryCalendar(), log=log)
 
 
 def ledger_service(*, log=None) -> LedgerService:
