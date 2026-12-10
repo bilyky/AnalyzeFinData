@@ -14,6 +14,7 @@ from aether.run_guard import DailyRunGuard, RunSkipped
 from config import CFG
 from pathlib import Path
 from aether_logger import get_logger as _get_logger
+from scripts.diagnostics import preflight_validator as _preflight
 from scripts.diagnostics.preflight_validator import run_preflight_diagnostics
 
 _pipeline_log = _get_logger("pipeline")
@@ -397,6 +398,21 @@ def _log_zero_ideas():
     log(f"Warning: 0 ideas from email scan ({reason}).")
 
 
+def preflight_failure_email(failures: list[str]) -> tuple[str, str]:
+    """Subject and body of the pre-flight failure alert. Names the failed checks when known."""
+    names = [f.split(": ", 1)[0] for f in failures]
+    subject = "🚨 [CRITICAL AETHER ERROR] Pre-Flight Failed" + (f": {', '.join(names)}" if names else "!")
+    if failures:
+        what = "Failed checks:\n" + "\n".join(f"  - {f}" for f in failures)
+    else:
+        what = "The failed checks are not known here; see the 'Pre-flight summary' line in Data/logs/aether.jsonl."
+    body = ("The morning pipeline failed its pre-flight checks and stopped before writing anything. "
+            "The 07:00 trade run will make no buys today.\n\n"
+            f"{what}\n\n"
+            "To re-check: python scripts/diagnostics/preflight_validator.py")
+    return subject, body
+
+
 def main():
     cleanup_orphaned_processes()
     
@@ -482,13 +498,8 @@ def main():
         if not preflight_passed:
             log("❌ [Pre-flight Failure] One or more critical system gateways are offline! Aborting daily pipeline run to prevent corrupt states.")
             try:
-                notify.send_email(
-                    "🚨 [CRITICAL AETHER ERROR] Pre-Flight Connection Diagnostics Failed!",
-                    "The 5:30 AM morning pipeline failed its pre-flight diagnostic checklist.\n\n"
-                    "One or more external API or email gateways are offline. The pipeline has safely and "
-                    "defensively aborted to prevent duplicate run or file-locking leaks.\n\n"
-                    "Please run 'python scripts/diagnostics/preflight_validator.py' manually to isolate the offline connection."
-                )
+                subject, body = preflight_failure_email(list(_preflight.last_failures))
+                notify.send_email(subject, body)
             except Exception as e:
                 log(f"Warning: Failed to send pre-flight failure alert email: {e}")
             sys.exit(1)

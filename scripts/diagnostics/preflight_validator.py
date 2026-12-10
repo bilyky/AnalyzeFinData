@@ -716,8 +716,27 @@ def send_preflight_email(checks, missing_items, active_locks, duration, all_ok, 
         _log.error(f"  ❌ Email: Failed to dispatch status briefing: {e}")
 
 
+# Failed checks of the last run_preflight_diagnostics() call, one "<label>: <reason>" line each.
+# The pipeline's failure alert puts them in the email (PROD 12-09: the alert named no check).
+last_failures: list[str] = []
+
+
+def failure_lines(checks, details: dict) -> list[str]:
+    """One line per blocking check that failed: its label, plus the check's own reasons if it gave any."""
+    out = []
+    for label, ok, kind in checks:
+        if status_word(ok, kind) not in ("FAIL", "LOCKED"):
+            continue
+        reasons = [str(r) for r in (details.get(label) or []) if str(r).strip()]
+        out.append(f"{label}: {'; '.join(reasons)}" if reasons else label)
+    return out
+
+
 def run_preflight_diagnostics() -> bool:
-    """Execute all pre-flight diagnostic checks and return True only if every check passes."""
+    """Execute all pre-flight diagnostic checks and return True only if every check passes.
+
+    The failed checks (with reasons) are left in the module's `last_failures` list."""
+    last_failures.clear()
     # Purge browser/NodeJS zombies first so a stale process can't hang a later Playwright launch.
     purge_browser_zombies()
 
@@ -778,6 +797,14 @@ def run_preflight_diagnostics() -> bool:
                + (f"; WARN: {', '.join(warned)}" if warned else "")
                + "; " + ", ".join(f"{label}={w}" for label, w in words))
     (_log.info if all_ok else _log.warning)(summary)
+
+    last_failures[:] = failure_lines(checks, {
+        "File & Directory Integrity": [f"missing {m}" for m in missing_items],
+        "Active Process & File Locks": active_locks,
+        "AETHER Watchdog Health": watchdog_issues,
+        "Scheduled Tasks Integrity": task_issues,
+        "Pipeline Smoke Test": smoke_issues,
+    })
 
     # Send email status if the --email flag is set
     if "--email" in sys.argv:
