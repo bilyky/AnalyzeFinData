@@ -14,7 +14,7 @@ from pathlib import Path
 
 from aether.core import DEFAULT_PORTFOLIO, Clock, EventBus, StorageError, SystemClock
 from aether.services.portfolio.adapters.json_repository import JsonPortfolioRepository, PortfolioFile
-from aether import ledgers
+from aether import ledgers, paths
 from aether.services.ledger.adapters.json_files import JsonFailureRules, JsonTradeLedger
 from aether.services.ledger.api import LedgerService
 from aether.services.market_data.adapters.etrade_clock import EtradeMarketClock
@@ -23,11 +23,12 @@ from aether.services.market_data.adapters.prices import EtradeQuotes, GooglePric
 from aether.services.market_data.api import OhlcvService, PriceService, SessionService
 from aether.services.portfolio.adapters.json_queries import JsonPortfolioQueries
 from aether.services.research.adapters.ai_labeller import AiStepLabeller
+from aether.services.research.adapters.drift_jsonl import JsonlDriftLog
 from aether.services.research.adapters.earnings_calendar import EarningsHistoryCalendar
 from aether.services.research.adapters.labels_jsonl import JsonlLabelStore
 from aether.services.research.adapters.openpyxl_source import OpenpyxlResearchSource
 from aether.services.research.adapters.sec_edgar import SecEdgarFilings
-from aether.services.research.api import LabelReleases
+from aether.services.research.api import LabelReleases, RecordDriftSignals
 from aether.services.portfolio.adapters.legacy_state import LegacyStateGateway
 from aether.services.portfolio.adapters.memory import InMemoryPortfolioQueries, InMemoryPortfolioRepository
 from aether.services.portfolio.api import (PortfolioQueries, PortfolioRepository, PortfolioService,
@@ -106,6 +107,13 @@ def research_earnings(*, log=None) -> LabelReleases:
     test harness's redirect applies)."""
     return LabelReleases(SecEdgarFilings(), JsonlLabelStore(ledgers.EARNINGS_8K_LABELS_FILE), AiStepLabeller(),
                          EarningsHistoryCalendar(), log=log)
+
+
+def research_drift(*, symbol_dir=None, log=None) -> RecordDriftSignals:
+    """The earnings-drift shadow log (R&D #107): raw OHLCV from ``symbol_dir`` (default ``paths.ohlcv_dir()``), the
+    earnings history, and the shadow file named in ``aether.ledgers`` (read at call time)."""
+    store = JsonOhlcvStore(symbol_dir or paths.ohlcv_dir())
+    return RecordDriftSignals(store.series, EarningsHistoryCalendar(), JsonlDriftLog(), logger=log)
 
 
 def ledger_service(*, log=None) -> LedgerService:

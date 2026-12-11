@@ -63,15 +63,17 @@ import numpy as np
 import backtest_ratings as _br
 import portfolio_backtest as pb
 from aether import earnings_history, paths
+from aether.services.research.domain import drift as _drift
 from setup_s10_gate_study import _t_hac
 
 H = 20
 H_CONTEXT = 60
 START = "2005-01-03"
 SPLIT = "2016-01-01"
-REACTION = 0.05
-VOL_MULT = 2.0
-VOL_WIN = 20
+REACTION = _drift.REACTION       # the event definition lives in the research domain (shared with the shadow log)
+VOL_MULT = _drift.VOL_MULT
+VOL_WIN = _drift.VOL_WIN
+classify = _drift.classify
 MIN_ACTIVE = 3
 HAC_LAG = 5
 GATE_T = 2.0
@@ -83,33 +85,9 @@ def in_session(accepted_et: str | None) -> bool:
     return "09:30" <= hhmm < "16:00" if len(hhmm) == 5 else False
 
 
-def classify(reaction: float, vol_ratio: float | None) -> str | None:
-    if vol_ratio is None or vol_ratio < VOL_MULT:
-        return None
-    if reaction >= REACTION:
-        return "UP"
-    if reaction <= -REACTION:
-        return "DOWN"
-    return None
-
-
 def events_for(days, closes, volumes, spy, sessions, start=START) -> list:
-    """(index, group, reaction, vol_ratio) for each report first session with a classified reaction."""
-    idx = {d: i for i, d in enumerate(days)}
-    out = []
-    for s in sorted(sessions):
-        i = idx.get(s)
-        if i is None or i < VOL_WIN or s < start or days[i - 1] not in spy or s not in spy:
-            continue
-        if closes[i - 1] <= 0:
-            continue
-        reaction = (closes[i] / closes[i - 1] - 1) - (spy[s] / spy[days[i - 1]] - 1)
-        base = [v for v in volumes[i - VOL_WIN:i] if v and v > 0]
-        vol_ratio = volumes[i] / (sum(base) / len(base)) if base and volumes[i] else None
-        g = classify(reaction, vol_ratio)
-        if g:
-            out.append((i, g, reaction, vol_ratio))
-    return out
+    """(index, group, reaction, vol_ratio): the research domain's ``drift.events_for`` with this study's start."""
+    return _drift.events_for(days, closes, volumes, spy, sessions, start=start)
 
 
 def held_excess(days, closes, spy, i, h) -> dict:

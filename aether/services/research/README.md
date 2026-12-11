@@ -74,3 +74,16 @@ only; nothing in the trade run reads it.
   call and returns the status with the data, so the port has no side channel.
 - Move `aether/earnings_history.py` (the report dates, `Data/earnings_history.json`) into this
   service behind `EarningsCalendar`.
+
+## Earnings-drift shadow log (R&D #107)
+
+`RecordDriftSignals.run(today)` (`drift_app.py`, API 0.3.0): each 07:00 Oracle run checks the stocks with a report
+session among SPY's last `drift.LOOKBACK` (3) bars and appends each new UP reaction (stock minus SPY >= 5%, close to
+close, on >= 2x its 20-session mean volume) to `Data/drift_shadow.jsonl` through the `DriftLog` port
+(`adapters/drift_jsonl.py`, the file's only writer). Each signal is logged once (symbol + report session), stamped
+with `seen_on` and `late` (its entry close had already passed). Shadow only: nothing trades on it.
+
+- **`domain/drift.py`** (pure): `classify`, `events_for` (the #328 event definition, shared with the
+  `earnings_drift_*` studies), `recent_up_signals`, `new_signals`.
+- **Wiring:** `aether.bootstrap.research_drift()` (raw OHLCV via the market-data `JsonOhlcvStore`, the earnings
+  history via `EarningsHistoryCalendar`).

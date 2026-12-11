@@ -40,6 +40,14 @@ class LabelStore(Protocol):
     def append(self, record: LabelRecord) -> None: ...
 
 
+class DriftLog(Protocol):
+    """The earnings-drift shadow log (R&D #107), oldest first. The adapter is the file's only writer."""
+
+    def read(self) -> list[dict]: ...
+
+    def append(self, rows: list[dict]) -> None: ...
+
+
 class Labeller(Protocol):
     """An AI model that answers ``system`` about ``text``; never raises for an outage (it skips)."""
 

@@ -17,6 +17,7 @@ PICK_LOG_FILE = _DATA / "pick_lists_log.jsonl"          # daily email pick lists
 RULE_SHADOW_FILE = _DATA / "rule_shadow.jsonl"         # buy rules in shadow (plan T0.4) -> aether/rule_shadow scorer
 MARKER_SHADOW_FILE = _DATA / "marker_shadow.jsonl"      # markers live record -> aether/marker_log (one writer)
 BREAKER_LAST_RUN_FILE = _DATA / "breaker_last_run.json"   # the breaker's verdict of its last run -> reports
+DRIFT_SHADOW_FILE = _DATA / "drift_shadow.jsonl"          # earnings-drift signals in shadow (R&D #107) -> research DriftLog adapter
 EARNINGS_8K_LABELS_FILE = _DATA / "earnings_8k_labels.jsonl"   # AI labels of earnings press releases (research LabelStore adapter)
 
 
