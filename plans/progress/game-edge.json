@@ -9,7 +9,7 @@
    "status": "decision",
    "pr": 349,
    "prod": false,
-   "note": "study 1 (2026-12-10): SPY core + #136 drift60_stop satellite BEATS_SPY at 10/20/40%; thin drawdown edge, 2023-on fails; owner decides on PROD shadow"
+   "note": "study 1 (2026-12-10): drift60_stop satellite BEATS_SPY at 10/20/40%; study 2 random-entry control (2026-12-11): INCONCLUSIVE (real beats random dates in 28% / 52% of draws) -> the return edge is mostly the symbol list; #350 not deployed"
   },
   {
    "id": "G-B",
