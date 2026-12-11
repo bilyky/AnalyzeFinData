@@ -304,9 +304,15 @@ def retro(journal: list, price_now: float, repl_now: dict, today: str | None = N
     HOLD/WAIT were right if it kept up. Replacement = the one the call named, else the average.
     Calls made on ``today`` (ISO date) are skipped: there is nothing to score yet. So are calls
     made on the current price ``bar``: with no newer bar, both returns are 0% (2026-11-04 scored
-    a 0% vs 0% "good" on stale data)."""
-    scored = []
+    a 0% vs 0% "good" on stale data). One call per price bar counts: the first decision made on a bar; later
+    calls on the same bar (a stale cache over several days) repeat it, and counting each one would score one
+    outcome several times (the 2026-12-08 review: 18 calls, 12 distinct bars)."""
+    scored, seen_bars = [], set()
     for e in journal:
+        if e.get("bar"):
+            if e["bar"] in seen_bars:
+                continue
+            seen_bars.add(e["bar"])
         if today and e["date"] >= today:
             continue
         if bar and e.get("bar") and e["bar"] >= bar:
@@ -325,7 +331,8 @@ def retro(journal: list, price_now: float, repl_now: dict, today: str | None = N
 
 def append_journal(path: str, entry: dict) -> None:
     """Record the day's call. A second run on the same date replaces that day's entry
-    (keeping its lessons), so the RETRO scores one call per day."""
+    (keeping its lessons), so the RETRO scores one call per day; ``run`` also skips a new day whose price bar is
+    the same as the last recorded call's (a stale cache), and ``retro`` scores one call per bar."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
     rows = read_journal(path)
     if rows and rows[-1].get("date") == entry.get("date"):
@@ -426,7 +433,12 @@ def run(symbol=None, live=False, journal=True, config_path=None) -> dict:
               "metrics": m, "rbr": {"score": score, "tags": tags}, "vs_peers": rb, "replacements": repl,
               "concentration": conc, "doubts": doubts, "call": call, "lots": lots, "retro": r,
               "wash_window_today": in_wash_window(today, cfg["acquisition_dates"])}
-    if journal:
+    prev = past[-1] if past else {}
+    same_bar = bool(prev) and prev.get("date") != today.isoformat() and prev.get("bar") == m["date"]
+    report["journaled"] = bool(journal) and not same_bar
+    report["journal_note"] = (f"not recorded: same price bar ({m['date']}) as the last recorded call ({prev.get('date')})"
+                              if journal and same_bar else None)
+    if report["journaled"]:
         append_journal(jpath, {"date": today.isoformat(), "bar": m["date"], "price": price, "action": call["action"],
                                "tranche_usd": call["tranche_usd"], "replacement": call["replacement"],
                                "replacements": {k: v["close"] for k, v in repl.items()},
@@ -469,7 +481,9 @@ def print_report(rep: dict) -> None:
         last = rr["scored"][-1]
         _out(f"\n  RETRO: last call {last['action']} on {last['date']}: {rep['symbol']} {last['symbol_ret']:+.1%} vs "
              f"replacement {last['replacement_ret']:+.1%} -> {'good' if last['good'] else 'bad'}; "
-             f"hit rate {rr['hit_rate']:.0%} over {len(rr['scored'])} calls")
+             f"hit rate {rr['hit_rate']:.0%} over {len(rr['scored'])} calls (one per price bar)")
+    if rep.get("journal_note"):
+        _out(f"  journal: {rep['journal_note']}")
 
 
 def main(argv=None) -> int:
