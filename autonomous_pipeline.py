@@ -14,8 +14,7 @@ from aether.run_guard import DailyRunGuard, RunSkipped
 from config import CFG
 from pathlib import Path
 from aether_logger import get_logger as _get_logger
-from scripts.diagnostics import preflight_validator as _preflight
-from scripts.diagnostics.preflight_validator import run_preflight_diagnostics
+from scripts.diagnostics.preflight_validator import preflight_report
 
 _pipeline_log = _get_logger("pipeline")
 
@@ -493,12 +492,12 @@ def main():
     # ── Pillar 1: Centralized Pre-Flight Diagnostics (R&D #21) ──
     # Actively test connections and fail-loud early before doing any write operations
     if not report_only:
-        preflight_passed = run_preflight_diagnostics()
-        preflight_status.record(preflight_passed)   # the 07:00 trade run reads it (no buys after a FAIL)
+        preflight_passed, preflight_failures = preflight_report()
+        preflight_status.record(preflight_passed, failures=preflight_failures)   # the 07:00 trade run reads it (no buys after a FAIL)
         if not preflight_passed:
             log("❌ [Pre-flight Failure] One or more critical system gateways are offline! Aborting daily pipeline run to prevent corrupt states.")
             try:
-                subject, body = preflight_failure_email(list(_preflight.last_failures))
+                subject, body = preflight_failure_email(preflight_failures)
                 notify.send_email(subject, body)
             except Exception as e:
                 log(f"Warning: Failed to send pre-flight failure alert email: {e}")

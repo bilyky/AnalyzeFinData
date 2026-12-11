@@ -20,10 +20,12 @@ _log = _get_logger("preflight_status")
 STATUS_FILE = Path(paths.data_dir()) / "preflight_status.json"
 
 
-def record(passed: bool, today: str | None = None) -> None:
-    """Write today's verdict. A later pipeline re-run that passes overwrites a failure."""
+def record(passed: bool, today: str | None = None, failures: list | None = None) -> None:
+    """Write today's verdict and the failed checks ("<check>: <reason>"). A later re-run that passes overwrites a
+    failure."""
     today = today or str(datetime.date.today())
-    rec = {"date": today, "passed": bool(passed), "at": datetime.datetime.now().isoformat()}
+    rec = {"date": today, "passed": bool(passed), "at": datetime.datetime.now().isoformat(),
+           "failures": [str(f) for f in (failures or [])]}
     try:
         STATUS_FILE.parent.mkdir(parents=True, exist_ok=True)
         tmp = STATUS_FILE.with_name(STATUS_FILE.name + ".tmp")
@@ -49,3 +51,15 @@ def failed_on(today: str) -> bool:
     except (OSError, ValueError, AttributeError) as e:
         _log.warning(f"Pre-flight verdict {STATUS_FILE} is unreadable ({e}); treating today's pre-flight as failed.")
         return True
+
+
+def failures_on(today: str) -> list:
+    """The failed checks recorded for ``today`` ([] when it passed, has no record, or the file is unreadable),
+    so a report can say why buys were frozen."""
+    try:
+        rec = json.loads(STATUS_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(rec, dict) or rec.get("date") != today or rec.get("passed") is True:
+        return []
+    return [str(f) for f in rec.get("failures") or []]
