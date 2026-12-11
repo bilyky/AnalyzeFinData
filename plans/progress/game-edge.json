@@ -1,15 +1,15 @@
 {
  "project": "Winner hunt (Track G)",
  "goal": "Maximum return, deterministic decisions, minimum risk (owner 2026-11-24); SPY is the yardstick.",
- "updated": "2026-11-24",
+ "updated": "2026-12-10",
  "stages": [
   {
    "id": "G-A",
    "title": "Combination of confirmed cards as a satellite (#110/#107)",
    "status": "decision",
-   "pr": null,
+   "pr": 349,
    "prod": false,
-   "note": "after R1 (G-B) / after R2-R4 (G-A), owner order 2026-11-24"
+   "note": "study 1 (2026-12-10): drift60_stop satellite BEATS_SPY at 10/20/40%; study 2 random-entry control (2026-12-11): INCONCLUSIVE (real beats random dates in 28% / 52% of draws) -> the return edge is mostly the symbol list; #350 not deployed"
   },
   {
    "id": "G-B",
