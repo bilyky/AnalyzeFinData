@@ -716,8 +716,25 @@ def send_preflight_email(checks, missing_items, active_locks, duration, all_ok, 
         _log.error(f"  ❌ Email: Failed to dispatch status briefing: {e}")
 
 
+def failure_lines(checks, details: dict) -> list[str]:
+    """One line per blocking check that failed: its label, plus the check's own reasons if it gave any."""
+    out = []
+    for label, ok, kind in checks:
+        if status_word(ok, kind) not in ("FAIL", "LOCKED"):
+            continue
+        reasons = [str(r) for r in (details.get(label) or []) if str(r).strip()]
+        out.append(f"{label}: {'; '.join(reasons)}" if reasons else label)
+    return out
+
+
 def run_preflight_diagnostics() -> bool:
     """Execute all pre-flight diagnostic checks and return True only if every check passes."""
+    return preflight_report()[0]
+
+
+def preflight_report() -> tuple[bool, list[str]]:
+    """Execute all pre-flight diagnostic checks. Returns (passed, failures): one "<check>: <reason>" line per
+    blocking check that failed (PROD 12-09: the alert named no check)."""
     # Purge browser/NodeJS zombies first so a stale process can't hang a later Playwright launch.
     purge_browser_zombies()
 
@@ -779,6 +796,14 @@ def run_preflight_diagnostics() -> bool:
                + "; " + ", ".join(f"{label}={w}" for label, w in words))
     (_log.info if all_ok else _log.warning)(summary)
 
+    failures = failure_lines(checks, {
+        "File & Directory Integrity": [f"missing {m}" for m in missing_items],
+        "Active Process & File Locks": active_locks,
+        "AETHER Watchdog Health": watchdog_issues,
+        "Scheduled Tasks Integrity": task_issues,
+        "Pipeline Smoke Test": smoke_issues,
+    })
+
     # Send email status if the --email flag is set
     if "--email" in sys.argv:
         combined_warnings = watchdog_issues + task_issues + smoke_issues + [f"AI: {x}" for x in ai_issues]
@@ -787,12 +812,12 @@ def run_preflight_diagnostics() -> bool:
     if all_ok:
         _log.console("☀️ [PRE-FLIGHT SUCCESS] All external API and email gateways are online.")
         _log.console("=" * 70)
-        return True
+        return True, failures
     else:
         _log.console("🚨 [PRE-FLIGHT FAILURE] One or more critical system gateways are OFFLINE!")
         _log.console("  System will defensively halt to prevent locked-file or duplicate run leaks.")
         _log.console("=" * 70)
-        return False
+        return False, failures
 
 
 if __name__ == "__main__":
