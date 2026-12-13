@@ -6,7 +6,7 @@
   "statuses": ["todo", "in_progress", "in_review", "done", "blocked", "decision"],
   "services": [
     {"id": "market_data", "title": "Market data", "owns": "prices (E*TRADE, Google, OHLCV cache), OHLCV bars, freshness and heal, calendar and session", "status": "done", "step": "S5"},
-    {"id": "research", "title": "Research", "owns": "screener workbook as ResearchRow (one column map), regime inputs; market markers (registry, history, live record: move in from aether/markers.py + aether/marker_log.py, PR #341)", "status": "in_progress", "step": "S6"},
+    {"id": "research", "title": "Research", "owns": "screener workbook as ResearchRow (one column map), regime inputs; market markers (registry, history, live record: move in from aether/markers.py + aether/marker_log.py, PR #341); earnings press-release labels (LabelReleases, PR #329; follow-ups: the EDGAR client out of ai_buildout into adapters/sec_edgar.py, aether/earnings_history.py into the service)", "status": "in_progress", "step": "S6"},
     {"id": "portfolio", "title": "Portfolio", "owns": "Portfolio aggregate, registry of portfolios, repository (JSON, PostgreSQL opt-in), read model", "status": "done", "step": "S4"},
     {"id": "trading", "title": "Trading", "owns": "daily run per portfolio: exits, entries, sizing, circuit breaker, covered calls", "status": "todo", "step": "S8"},
     {"id": "reporting", "title": "Reporting", "owns": "daily summary, morning report, excel performance log, email", "status": "todo", "step": "S10"},
@@ -21,7 +21,7 @@
     {"id": "S3", "title": "Shared kernel (aether/core) + architecture test", "status": "done", "pr": 294, "prod": false},
     {"id": "S4", "title": "Portfolio service: domain model, JSON repository, unit of work, read model", "status": "done", "pr": 308, "prod": true},
     {"id": "S5", "title": "Market data service: session once per run, OHLCV store, price chain", "status": "done", "pr": 327, "prod": true},
-    {"id": "S6", "title": "Research service: ResearchRow column map, read once per run (then the markers move in from PR #341: markers.py -> domain/, marker_log.py -> adapters/)", "status": "in_progress", "pr": 334, "prod": true},
+    {"id": "S6", "title": "Research service: ResearchRow column map, read once per run (then the markers move in from PR #341: markers.py -> domain/, marker_log.py -> adapters/; earnings press-release labels built in the service, PR #329)", "status": "in_progress", "pr": 334, "prod": true},
     {"id": "S7", "title": "Ledger service: event subscribers", "status": "in_progress", "pr": 344, "prod": true},
     {"id": "S8", "title": "Trading service: profiles, policies, buy specs, DailyRunService (incl. the ride drop triggers, invest_plan.ride_triggers, PR #343)", "status": "todo", "pr": null, "prod": true},
     {"id": "S9", "title": "Delete aether/scenario and the _pkg() pattern; new tests must catch all 155 mutants first", "status": "todo", "pr": null, "prod": false},
