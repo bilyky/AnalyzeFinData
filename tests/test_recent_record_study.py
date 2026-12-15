@@ -77,18 +77,32 @@ class TestRecord(unittest.TestCase):
 
 
 def month_rows(month, hot_edges, other_edges, sig="gap_up", key="lab"):
-    out = [{"sig": sig, "day": f"{month}-10", "edge": e, key: "HOT"} for e in hot_edges]
-    return out + [{"sig": sig, "day": f"{month}-11", "edge": e, key: "COLD"} for e in other_edges]
+    out = [{"sig": sig, "day": f"{month}-10", "edge": e, "out": e, key: "HOT"} for e in hot_edges]
+    return out + [{"sig": sig, "day": f"{month}-11", "edge": e, "out": e, key: "COLD"} for e in other_edges]
 
 
 class TestMonthly(unittest.TestCase):
     def test_hot_minus_rated_and_the_minimum_hot_count(self):
         rows = month_rows("2010-01", [2.0] * 5, [0.0] * 5) + month_rows("2010-02", [9.0] * 4, [0.0] * 5)
-        rows.append({"sig": "gap_up", "day": "2010-01-12", "edge": 100.0, "lab": None})  # unrated: ignored
+        rows.append({"sig": "gap_up", "day": "2010-01-12", "edge": 100.0, "out": 100.0, "lab": None})  # unrated
         d = rr.monthly_diff(rows)
         self.assertEqual(list(d), ["2010-01"])                         # Feb has 4 HOT < 5
         self.assertAlmostEqual(d["2010-01"], 2.0 - 1.0)
         self.assertAlmostEqual(rr.monthly_diff(rows, base_group="COLD")["2010-01"], 2.0)
+
+    def test_the_evaluated_outcome_is_the_raw_return_not_the_records_edge(self):
+        # 2026-12-15 artifact: edge = x - a base that overlaps the record, so a HOT record lowers edge by itself
+        rows = [{"sig": "s", "day": "2010-01-10", "edge": -5.0, "out": 1.0, "lab": "HOT"} for _ in range(5)]
+        rows += [{"sig": "s", "day": "2010-01-11", "edge": 0.0, "out": 1.0, "lab": "COLD"} for _ in range(5)]
+        self.assertAlmostEqual(rr.monthly_diff(rows)["2010-01"], 0.0)
+        self.assertEqual(rr.placebo_p(rows, 0.0, n=20), 1.0)
+
+    def test_event_rows_carry_the_raw_outcome(self):
+        days = [f"2010-01-{d:02d}" for d in range(1, 31)]
+        x = [float(i) for i in range(30)]
+        base = [10.0] * 30
+        r = rr.event_rows(days, {"gap_up": [5]}, x, base, h=3, start="2000-01-01")[0]
+        self.assertEqual((r["edge"], r["out"]), (-5.0, 5.0))
 
     def test_summary_splits_at_2016(self):
         s = rr.summarize({"2015-12": 1.0, "2016-01": -3.0, "2016-02": -1.0})
@@ -105,7 +119,7 @@ class TestPlacebo(unittest.TestCase):
             for i, e in enumerate(edges):
                 # uninformative: the HOT edges average 9.5, the same as all 20
                 hot = (i >= 14) if informative else (i in (0, 5, 9, 10, 14, 19))
-                out.append({"sig": "gap_up", "day": f"{mo}-10", "edge": e, "lab": "HOT" if hot else "MID"})
+                out.append({"sig": "gap_up", "day": f"{mo}-10", "edge": e, "out": e, "lab": "HOT" if hot else "MID"})
         return out
 
     def test_labels_that_pick_the_best_edges_beat_the_shuffle(self):

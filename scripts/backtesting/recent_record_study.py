@@ -45,6 +45,17 @@ DECISION RULE (one verdict, decided only on the primary)
                    edge (mean reversion) -> propose the inverse (avoid / trim), again as its own PR.
   INCONCLUSIVE     anything else -> nothing is wired.
 
+CORRECTION 2026-12-15, AFTER THE FIRST RUN (disclosed; the rule above is otherwise unchanged)
+  First run (pushed 788f900, as registered): RECORD_REVERSES, HOT - rated -0.72 points, t -8.63, both halves
+  negative, placebo p 0.00. It was an artifact of the outcome. base(t) averages x_H over [t-H-251, t-H], the
+  same sessions that hold the earlier events whose good outcomes made the record HOT, so a HOT record lifts
+  the base and lowers edge(t) even when the next 20 sessions are noise.
+  recent_record_diagnostic.py (written after the run) kept the events and labels and changed only the
+  evaluated outcome: raw x_H(t) gave -0.002 points (t -0.02); the base alone differed by +0.72 (t +22.7).
+  Fix for every run from now on: the RECORD still uses edge (that is what "it worked for this stock" means),
+  but the EVALUATED outcome is raw x_H(t) = stock minus SPY over (t, t+H], which shares nothing with the
+  record. Months still compare HOT with all rated events of the same month, so the market move cancels.
+
 REPORTED, NOT JUDGED
   HOT - COLD ("invert, always invert", owner 2026-12-01); each signal on its own; H = 5 with the primary rule;
   variants at H = 20: LOOKBACK 126 and 504, a mean rule (rated and mean prior edge > 0), and an adaptive
@@ -103,6 +114,7 @@ START = "2005-01-01"
 PLACEBO_N = 200
 PLACEBO_P = 0.05
 SEED = 141
+OUT = "out"                 # the evaluated outcome: raw x_H(t) (see CORRECTION in the docstring)
 
 
 # ---------- events ----------
@@ -149,7 +161,7 @@ def event_rows(days: list, events: dict, x: list, base: list, h: int, start: str
                 continue
             if days[t] < start:
                 continue
-            rows.append({"sig": sig, "t": t, "day": days[t], "edge": x[t] - base[t]})
+            rows.append({"sig": sig, "t": t, "day": days[t], "edge": x[t] - base[t], OUT: x[t]})
     return rows
 
 
@@ -217,9 +229,9 @@ def monthly_diff(rows: list, key: str = "lab", group: str = "HOT", base_group: s
             continue
         m = by_m.setdefault(r["day"][:7], {"g": [], "b": []})
         if lab == group:
-            m["g"].append(r["edge"])
+            m["g"].append(r[OUT])
         if base_group == "RATED" or lab == base_group:
-            m["b"].append(r["edge"])
+            m["b"].append(r[OUT])
     out = {}
     for mo, v in sorted(by_m.items()):
         if len(v["g"]) >= MIN_HOT_MONTH and v["b"]:
@@ -245,7 +257,7 @@ def placebo_p(rows: list, observed: float, n: int = PLACEBO_N, seed: int = SEED,
     for r in rows:
         if r.get(key) is not None:
             cell = months.setdefault(r["day"][:7], {}).setdefault(r["sig"], {"e": [], "k": 0})
-            cell["e"].append(r["edge"])
+            cell["e"].append(r[OUT])
             cell["k"] += r[key] == "HOT"
     # the HOT count per month is fixed by the shuffle, so the same months qualify as in monthly_diff
     plan = []
@@ -281,14 +293,14 @@ def spa_pvalues(rows: list, keys: list) -> dict:
     by_m: dict = {}
     for r in rows:
         by_m.setdefault(r["day"][:7], []).append(r)
-    rated = {mo: [r["edge"] for r in rs if r.get("lab") is not None] for mo, rs in by_m.items()}
+    rated = {mo: [r[OUT] for r in rs if r.get("lab") is not None] for mo, rs in by_m.items()}
     months = sorted(mo for mo in by_m if rated[mo])
     bench = [sum(rated[mo]) / len(rated[mo]) for mo in months]
     models = []
     for k in keys:
         col = []
         for mo, b in zip(months, bench, strict=True):
-            hot = [r["edge"] for r in by_m[mo] if r.get(k) == "HOT"]
+            hot = [r[OUT] for r in by_m[mo] if r.get(k) == "HOT"]
             col.append(sum(hot) / len(hot) if len(hot) >= MIN_HOT_MONTH else b)
         models.append(col)
     spa = SPA(-np.array(bench), -np.array(models).T, reps=1000, seed=SEED)
