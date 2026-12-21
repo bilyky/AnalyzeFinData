@@ -37,6 +37,7 @@ class Pivot:
     price: float
     kind: str         # "H" or "L"
     confirmed: bool = True
+    confirm_i: int = -1   # bar index at which the reversal confirmed it (-1: provisional). S2 point in time.
 
 
 @dataclass
@@ -90,22 +91,22 @@ def zigzag(dates: list, closes: list, threshold: float) -> list:
             if c < closes[lo_i]:
                 lo_i = i
             if hi_i > lo_i and closes[hi_i] >= closes[lo_i] * (1 + threshold):
-                piv.append(Pivot(lo_i, dates[lo_i], closes[lo_i], "L"))
+                piv.append(Pivot(lo_i, dates[lo_i], closes[lo_i], "L", confirm_i=i))
                 trend, ext_i = 1, hi_i
             elif lo_i > hi_i and closes[lo_i] <= closes[hi_i] * (1 - threshold):
-                piv.append(Pivot(hi_i, dates[hi_i], closes[hi_i], "H"))
+                piv.append(Pivot(hi_i, dates[hi_i], closes[hi_i], "H", confirm_i=i))
                 trend, ext_i = -1, lo_i
         elif trend == 1:
             if c > closes[ext_i]:
                 ext_i = i
             elif c <= closes[ext_i] * (1 - threshold):
-                piv.append(Pivot(ext_i, dates[ext_i], closes[ext_i], "H"))
+                piv.append(Pivot(ext_i, dates[ext_i], closes[ext_i], "H", confirm_i=i))
                 trend, ext_i = -1, i
         else:
             if c < closes[ext_i]:
                 ext_i = i
             elif c >= closes[ext_i] * (1 + threshold):
-                piv.append(Pivot(ext_i, dates[ext_i], closes[ext_i], "L"))
+                piv.append(Pivot(ext_i, dates[ext_i], closes[ext_i], "L", confirm_i=i))
                 trend, ext_i = 1, i
     if trend:
         piv.append(Pivot(ext_i, dates[ext_i], closes[ext_i], "H" if trend == 1 else "L", confirmed=False))
@@ -226,3 +227,29 @@ def count(dates: list, closes: list, timeline: str) -> WaveState:
             st.progress = round(abs(last - pr[2]) / abs(tgt - pr[2]), 3) if tgt != pr[2] else None
             return st
     return st
+
+
+def finished_events(dates: list, closes: list, timeline: str) -> list:
+    """Every finished 5-wave impulse or ending diagonal, dated when it became known (R&D #119 S2).
+
+    The zigzag is a streaming rule, so the pivots confirmed by bar t are the same whether it sees the whole
+    series or only bars 0..t. A count finishes when its 6th pivot confirms: at that bar `count()` on the
+    prefix would first report it (step 1). One dict per finish, oldest first. `i`/`date` index the bars the
+    timeline counts on (weekly bars for "long"); `date` is that bar's last trading day."""
+    bars, thr = TIMELINES[timeline]
+    d, c = weekly(dates, closes) if bars == "weekly" else (list(dates), list(closes))
+    conf = [p for p in zigzag(d, c, thr) if p.confirmed]
+    out = []
+    for k in range(5, len(conf)):
+        six = conf[k - 5:k + 1]
+        up = six[0].kind == "L"
+        pr = [p.price for p in six]
+        rules = check_rules(pr, up)
+        kind = "complete5" if all(rules.values()) else ("diagonal5" if _diagonal(pr, up) else None)
+        if kind is None:
+            continue
+        ratios, clean = ratios_and_clean(pr, up)
+        i = six[-1].confirm_i
+        out.append({"kind": kind, "direction": "up" if up else "down", "i": i, "date": d[i],
+                    "prices": pr, "p4": pr[4], "clean": clean, "timeline": timeline})
+    return out
