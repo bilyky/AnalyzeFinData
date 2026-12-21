@@ -1,4 +1,4 @@
-"""R&D #143 beat-SPY record net of momentum: momentum known at t, the raw record, quintile matching, the
+"""R&D #144 beat-SPY record net of momentum: momentum known at t, the raw record, quintile matching, the
 placebo and the pre-registered verdict."""
 import os
 import sys

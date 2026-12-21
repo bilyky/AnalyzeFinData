@@ -1,6 +1,7 @@
 """
-Beat-SPY record per stock, net of momentum (R&D #143, owner 2026-12-15: "yes"). Pre-registered 2026-12-15,
-pushed before the first run.
+Beat-SPY record per stock, net of momentum (R&D #144, owner 2026-12-15: "yes"). Pre-registered 2026-12-15,
+pushed before the first run. First numbered #143; renumbered 2026-12-21 because PR #356 took #143 first.
+The placebo seed stays 143: it is part of the registered rule.
 
 WHY
   R&D #141 found nothing when a signal "worked" meant beating the stock's own trailing normal. Its
