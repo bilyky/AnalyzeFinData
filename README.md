@@ -350,6 +350,9 @@ It copies no tokens: dev ignores an E*TRADE token file saved on another machine.
 (SSH alias, default `prod6` or `$PROD_SSH_ALIAS`), `--repo` (PROD checkout, default `$PROD_REPO_DIR`),
 `--dry-run`, `--no-bars`.
 
+On Windows, `scripts\sync\prod_morning_pull.cmd` runs it with `venv_new` from any folder; double-clicked, it
+waits for a key at the end so the result stays on screen. Arguments pass through (`prod_morning_pull.cmd --dry-run`).
+
 ---
 
 ## Testing
