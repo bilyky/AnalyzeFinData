@@ -84,6 +84,13 @@ class TestGetTokensLazyGate(unittest.TestCase):
     """The automated headless mint inside get_tokens() must fire when EITHER a saved browser-state
     file exists OR a TOTP secret is configured — and always with the short config wait_timeout."""
 
+    def setUp(self):
+        # The ET-weekend rule (#338) skips the automated login on Sat/Sun by the real clock; these tests
+        # cover the weekday path, so pin the check (they failed every weekend, 2026-12-13).
+        p = mock.patch.object(etrade, "_et_is_weekend", return_value=False)
+        p.start()
+        self.addCleanup(p.stop)
+
     def _drive(self, *, browser_state_exists, totp_secret, wait_timeout=8):
         """Run get_tokens() with every pre-mint ladder rung forced dead so control reaches the
         gate at line ~1261, and the mint renewer stubbed. Returns the _TokenRenewer mock class."""
