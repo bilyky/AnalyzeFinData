@@ -8,7 +8,8 @@ every dip recovered, so this study re-tests it on 2000-2026 bars, including dips
 RULES (fixed before the first run; any later edit is disclosed with the result)
 
 Data: split-adjusted daily bars (position_watch.bars_from_series, paths.ohlcv_dir), all symbols with a
-<SYM>_daily.json, minus instruments.is_excluded (ETFs, leveraged, crypto). SPY is the market and calendar.
+<SYM>_daily.json, minus instruments.is_excluded (leveraged / inverse / crypto only: ordinary ETFs stay in;
+[corrected 2026-12-21 after the run: this line first said ETFs were excluded; without the 55 funds E1 is +0.52, t 2.48]). SPY is the market and calendar.
 Event: a SPY session t with close(t) / close(t-10) - 1 <= -3%. After an event, the next one may start
 only 10 sessions later (events do not overlap, so they are counted as independent).
 Eligible stock on t: >= 252 bars up to t, close(t) >= $5, bars on every SPY session t+1..t+10,
