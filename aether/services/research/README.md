@@ -74,3 +74,29 @@ only; nothing in the trade run reads it.
   call and returns the status with the data, so the port has no side channel.
 - Move `aether/earnings_history.py` (the report dates, `Data/earnings_history.json`) into this
   service behind `EarningsCalendar`.
+
+## Momentum top 10 in shadow (R&D #145)
+
+R&D #145 ran a monthly momentum top 10 through the live portfolio rules (2012 on) and it passed its
+pre-registered rule, but the top 5 stocks made 70% of the profit. So the list is recorded and scored,
+not traded. Research data only; nothing in the trade run reads it.
+
+**Public API (`api.py`, 0.3.0):** `MomentumShadow` (the use case), the frozen value objects
+`MomentumList` and `Pick`, `MOMENTUM_RULE`, and the ports `BarsSource` and `MomentumLog`.
+
+- **`domain/momentum.py`** (pure): `signal` (12-month return skipping the last month, and 60-day
+  volatility, on the last close), `last_complete_month_end`, `build_list` (bars after `as_of` are
+  never read) and `score` (each pick's return over 20 sessions minus SPY's, from today's bars).
+  The same rule as `scripts/backtesting/momentum_stops_study.py`; on 2026-11-30 both gave the same
+  10 names in the same order.
+- **`momentum_app.py`:** `MomentumShadow.record(today=)` appends one list per complete month. It
+  reads only SPY's dates when that month is already logged. `scorecard()` scores the whole log.
+- **Adapters:** `adapters/momentum_jsonl.py` (`JsonlMomentumLog`, the only writer of
+  `Data/momentum_shadow.jsonl`, `ledgers.MOMENTUM_SHADOW_FILE`) and `adapters/ohlcv_bars.py`
+  (`CachedBars`: split-adjusted closes through `risk_utils._load_ohlcv_bars`; transitional until
+  `market_data`'s `OhlcvService` serves split-adjusted bars).
+
+**Wiring:** `aether.bootstrap.research_momentum()`. The daily Oracle run
+(`aether_oracle.momentum_shadow_section`) records the list and adds a one-line email note on the
+run that records it. `python scripts/monitoring/momentum_shadow.py` prints the scorecard
+(`--record` records a missing month by hand).
