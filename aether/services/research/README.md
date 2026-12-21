@@ -74,3 +74,19 @@ only; nothing in the trade run reads it.
   call and returns the status with the data, so the port has no side channel.
 - Move `aether/earnings_history.py` (the report dates, `Data/earnings_history.json`) into this
   service behind `EarningsCalendar`.
+
+## Elliott wave catalog (R&D #119, stage S1)
+
+- **Domain:** `domain/elliott.py`, a deterministic wave counter (pure). Zigzag pivots on closes per timeline
+  (`TIMELINES`: short = daily 6%, medium = daily 12%, long = weekly 25%), the hard impulse rules, an
+  ending-diagonal variant, a clean score from the Fibonacci ratios, and the stage (`in_wave3`, `in_wave5`,
+  `complete5`, `diagonal5`) with the projected target and progress.
+- **Use case:** `elliott_app.py` `ElliottCatalog.run()`: counts every symbol on every timeline and keeps the
+  *easy matches* (textbook count, clean >= 0.60, newest pivot recent). Rules are in the module docstring and in
+  roadmap #119.
+- **Ports:** `BarSource` (split-adjusted closes), `CatalogStore` (snapshot + log).
+- **Adapters:** `adapters/ohlcv_files.py` `OhlcvFileBars` (the OHLCV cache, `split_adjust_ohlcv`, placeholder bars
+  dropped); `adapters/elliott_catalog_files.py` `FileCatalogStore`, the only writer of
+  `Data/elliott_catalog_<day>.json` and `Data/elliott_catalog_log.jsonl` (named in `aether.ledgers`).
+- **Wiring:** `aether.bootstrap.research_elliott()`. CLI: `scripts/backtesting/elliott_catalog.py`.
+- Descriptive only: S2/S3 (roadmap #119) decide whether a count predicts anything.

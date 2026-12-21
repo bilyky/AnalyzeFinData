@@ -1,0 +1,220 @@
+"""A deterministic Elliott wave counter (R&D #119, stage S1). Pure: lists in, dataclasses out.
+
+Elliott counts are subjective when done by eye. Here every choice is fixed in code:
+
+* **Swings:** a zigzag on closes. A pivot is confirmed once price reverses by `threshold` (a fraction)
+  from the running extreme. The newest extreme is kept as a *provisional* pivot.
+* **Timelines:** the same counter on three scales (`TIMELINES`): short (daily bars, 6% swings),
+  medium (daily, 12%, the NFLX example in #119) and long (weekly bars, 25%).
+* **Rules** (hard, from the textbook impulse; up-impulse shown, a down-impulse is the mirror):
+  wave 2 never retraces all of wave 1 (p2 > p0); wave 3 is never the shortest of 1, 3, 5;
+  wave 4 never enters wave 1's territory (p4 > p1). An overlap with the rest intact is an
+  *ending diagonal* (waves shrink: 5 < 3 < 1), reported as its own kind.
+* **Clean score** in [0, 1] (guidelines, not rules): how close the wave ratios sit to the usual
+  Fibonacci targets: w2/w1 to 0.5 or 0.618, w3/w1 to 1.618, w4/w3 to 0.382, w5/w1 to 0.618 or 1.0.
+
+S1 only describes counts. Whether a count predicts anything is S2/S3, pre-registered separately.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from datetime import date as _date
+
+# timeline -> (bar size, zigzag threshold). Fixed before any run (roadmap #119, S1).
+TIMELINES = {"short": ("daily", 0.06), "medium": ("daily", 0.12), "long": ("weekly", 0.25)}
+# ratio -> targets; the closest target counts. Width: a 25% miss on the log scale scores 1/e.
+RATIO_TARGETS = {"w2/w1": (0.5, 0.618), "w3/w1": (1.618,), "w4/w3": (0.382,), "w5/w1": (0.618, 1.0)}
+RATIO_WIDTH = 0.25
+W3_PROJECTION = 1.618     # wave 3 = 1.618 x wave 1 (the usual target)
+W5_PROJECTION = 1.0       # wave 5 = wave 1 (the usual target)
+
+
+@dataclass(frozen=True)
+class Pivot:
+    i: int            # bar index
+    date: str
+    price: float
+    kind: str         # "H" or "L"
+    confirmed: bool = True
+
+
+@dataclass
+class WaveState:
+    """Where a series stands in an impulse on one timeline (or `stage=None`: no count)."""
+    timeline: str
+    direction: str | None = None       # "up" or "down"
+    stage: str | None = None           # "in_wave3", "in_wave5", "complete5", "diagonal5"
+    pivots: list = field(default_factory=list)     # the count's pivots, p0 first
+    ratios: dict = field(default_factory=dict)
+    rules: dict = field(default_factory=dict)
+    clean: float = 0.0
+    progress: float | None = None      # share of the projected current wave already travelled
+    target: float | None = None        # projected end of the current wave
+    last_price: float | None = None
+    last_date: str | None = None
+
+    def as_dict(self) -> dict:
+        d = dict(self.__dict__)
+        d["pivots"] = [p.__dict__ for p in self.pivots]
+        return d
+
+
+def weekly(dates: list, closes: list) -> tuple:
+    """Last close of each ISO week, keyed by that week's last trading date."""
+    out_d, out_c, key = [], [], None
+    for d, c in zip(dates, closes):
+        y, w, _ = _date.fromisoformat(d).isocalendar()
+        if (y, w) != key:
+            out_d.append(d)
+            out_c.append(c)
+            key = (y, w)
+        else:
+            out_d[-1], out_c[-1] = d, c
+    return out_d, out_c
+
+
+def zigzag(dates: list, closes: list, threshold: float) -> list:
+    """Alternating H/L pivots on closes. The last one is provisional (not yet reversed by `threshold`)."""
+    n = len(closes)
+    if n < 2 or threshold <= 0:
+        return []
+    piv: list = []
+    hi_i = lo_i = ext_i = 0
+    trend = 0                      # +1 rising (tracking a high), -1 falling (tracking a low), 0 unknown
+    for i in range(1, n):
+        c = closes[i]
+        if trend == 0:
+            if c > closes[hi_i]:
+                hi_i = i
+            if c < closes[lo_i]:
+                lo_i = i
+            if hi_i > lo_i and closes[hi_i] >= closes[lo_i] * (1 + threshold):
+                piv.append(Pivot(lo_i, dates[lo_i], closes[lo_i], "L"))
+                trend, ext_i = 1, hi_i
+            elif lo_i > hi_i and closes[lo_i] <= closes[hi_i] * (1 - threshold):
+                piv.append(Pivot(hi_i, dates[hi_i], closes[hi_i], "H"))
+                trend, ext_i = -1, lo_i
+        elif trend == 1:
+            if c > closes[ext_i]:
+                ext_i = i
+            elif c <= closes[ext_i] * (1 - threshold):
+                piv.append(Pivot(ext_i, dates[ext_i], closes[ext_i], "H"))
+                trend, ext_i = -1, i
+        else:
+            if c < closes[ext_i]:
+                ext_i = i
+            elif c >= closes[ext_i] * (1 + threshold):
+                piv.append(Pivot(ext_i, dates[ext_i], closes[ext_i], "L"))
+                trend, ext_i = 1, i
+    if trend:
+        piv.append(Pivot(ext_i, dates[ext_i], closes[ext_i], "H" if trend == 1 else "L", confirmed=False))
+    return piv
+
+
+def _closeness(ratio: float, targets: tuple) -> float:
+    if ratio <= 0:
+        return 0.0
+    return max(math.exp(-abs(math.log(ratio / t)) / RATIO_WIDTH) for t in targets)
+
+
+def wave_lengths(prices: list, up: bool) -> list:
+    """Lengths of waves 1..n from pivot prices p0..pn (positive for the impulse direction)."""
+    s = 1 if up else -1
+    return [s * (prices[k + 1] - prices[k]) * (1 if k % 2 == 0 else -1) for k in range(len(prices) - 1)]
+
+
+def check_rules(prices: list, up: bool) -> dict:
+    """Hard rules on p0..p5 (fewer pivots check what they can). Mirror for a down-impulse."""
+    p = prices if up else [-x for x in prices]
+    w = wave_lengths(prices, up)
+    out = {}
+    if len(p) >= 3:
+        out["w2_inside_w1"] = p[2] > p[0]
+    if len(p) >= 4:
+        out["w3_beyond_w1"] = p[3] > p[1]
+    if len(p) >= 5:
+        out["w4_no_overlap"] = p[4] > p[1]
+        out["w4_above_w2"] = p[4] > p[2]
+    if len(p) >= 6:
+        out["w3_not_shortest"] = w[2] >= min(w[0], w[4])
+        out["w5_beyond_w3"] = p[5] > p[3]
+    return out
+
+
+def ratios_and_clean(prices: list, up: bool) -> tuple:
+    w = wave_lengths(prices, up)
+    r = {}
+    if len(w) >= 2 and w[0] > 0:
+        r["w2/w1"] = w[1] / w[0]
+    if len(w) >= 3 and w[0] > 0:
+        r["w3/w1"] = w[2] / w[0]
+    if len(w) >= 4 and w[2] > 0:
+        r["w4/w3"] = w[3] / w[2]
+    if len(w) >= 5 and w[0] > 0:
+        r["w5/w1"] = w[4] / w[0]
+    scores = [_closeness(v, RATIO_TARGETS[k]) for k, v in r.items()]
+    return {k: round(v, 3) for k, v in r.items()}, (round(sum(scores) / len(scores), 3) if scores else 0.0)
+
+
+def _diagonal(prices: list, up: bool) -> bool:
+    w = wave_lengths(prices, up)
+    rules = check_rules(prices, up)
+    return (not rules.get("w4_no_overlap", True) and rules.get("w4_above_w2", False)
+            and rules.get("w2_inside_w1", False) and rules.get("w5_beyond_w3", False)
+            and w[4] < w[2] < w[0])
+
+
+def count(dates: list, closes: list, timeline: str) -> WaveState:
+    """The current wave state on one timeline, from the newest pivots backwards."""
+    bars, thr = TIMELINES[timeline]
+    d, c = weekly(dates, closes) if bars == "weekly" else (list(dates), list(closes))
+    st = WaveState(timeline=timeline, last_price=(c[-1] if c else None), last_date=(d[-1] if d else None))
+    piv = zigzag(d, c, thr)
+    conf = [p for p in piv if p.confirmed]
+    last = c[-1] if c else None
+    # 1) a finished 5-wave impulse or diagonal ending at the newest confirmed pivot
+    if len(conf) >= 6:
+        six = conf[-6:]
+        up = six[0].kind == "L"
+        pr = [p.price for p in six]
+        rules = check_rules(pr, up)
+        if all(rules.values()):
+            st.stage = "complete5"
+        elif _diagonal(pr, up):
+            st.stage = "diagonal5"
+        if st.stage:
+            st.direction, st.pivots, st.rules = ("up" if up else "down"), six, rules
+            st.ratios, st.clean = ratios_and_clean(pr, up)
+            return st
+    # 2) waves 1-4 done, now in wave 5 (price beyond the wave-4 pivot, in the impulse direction)
+    if len(conf) >= 5 and last is not None:
+        five = conf[-5:]
+        up = five[0].kind == "L"
+        pr = [p.price for p in five]
+        rules = check_rules(pr, up)
+        moving = last > pr[4] if up else last < pr[4]
+        if all(rules.values()) and moving:
+            w = wave_lengths(pr, up)
+            tgt = pr[4] + (1 if up else -1) * W5_PROJECTION * w[0]
+            st.stage, st.direction, st.pivots, st.rules = "in_wave5", ("up" if up else "down"), five, rules
+            st.ratios, st.clean = ratios_and_clean(pr, up)
+            st.target = round(tgt, 4)
+            st.progress = round(abs(last - pr[4]) / abs(tgt - pr[4]), 3) if tgt != pr[4] else None
+            return st
+    # 3) waves 1-2 done, now in wave 3 (price beyond the wave-1 pivot)
+    if len(conf) >= 3 and last is not None:
+        three = conf[-3:]
+        up = three[0].kind == "L"
+        pr = [p.price for p in three]
+        rules = check_rules(pr, up)
+        beyond = last > pr[1] if up else last < pr[1]
+        if all(rules.values()) and beyond:
+            w = wave_lengths(pr, up)
+            tgt = pr[2] + (1 if up else -1) * W3_PROJECTION * w[0]
+            st.stage, st.direction, st.pivots, st.rules = "in_wave3", ("up" if up else "down"), three, rules
+            st.ratios, st.clean = ratios_and_clean(pr, up)
+            st.target = round(tgt, 4)
+            st.progress = round(abs(last - pr[2]) / abs(tgt - pr[2]), 3) if tgt != pr[2] else None
+            return st
+    return st
