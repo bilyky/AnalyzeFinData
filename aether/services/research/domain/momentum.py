@@ -15,6 +15,19 @@ The rule, as in ``scripts/backtesting/momentum_stops_study.py``:
   list   = the TOP highest mom among symbols with a bar on as_of and at least LOOKBACK + 1 bars.
 Scoring: each pick's return over HORIZON sessions after as_of minus SPY's, from today's bars (so a later split is
 already adjusted); descriptive only.
+
+REVIEW RULE (owner 2026-12-21 "yes"; fixed before the first live list). One list a month swings widely (backtest
+single-list 5th-95th percentile -10.2 to +20.8 points), and confirming the edge from live lists alone would take about
+36 months, so the shadow's job is to catch a break, not to prove the backtest. The bands are the backtest's own
+distribution of this score (178 monthly lists 2012-01..2026-10, the same years the study used, so somewhat flattering):
+  WAIT   fewer than 6 scored lists;
+  RED    the mean of the last 12 lists is below RED_12 (the backtest's 5th percentile of 12-list means): the edge
+         looks broken -> flag it on the roadmap and stop considering it for money;
+  AMBER  the mean of the last 6 lists is below AMBER_6 (the 5th percentile of 6-list means): watch;
+  GREEN  otherwise.
+  Going live is never automatic: ``eligible_for_owner_review`` is True only with at least 12 scored lists and a
+  12-list mean at or above GO_12 (the backtest's 10th percentile); then the owner decides, and any money goes in small
+  and under the study's stops.
 """
 from __future__ import annotations
 
@@ -26,6 +39,11 @@ LOOKBACK = 252
 SKIP = 21
 VOL_WIN = 60
 HORIZON = 20
+AMBER_6 = -1.40       # backtest 5th percentile of 6-list means (points vs SPY per 20 sessions)
+RED_12 = -0.06        # backtest 5th percentile of 12-list means
+GO_12 = 0.60          # backtest 10th percentile of 12-list means
+MIN_LISTS = 6
+GO_MIN_LISTS = 12
 
 
 @dataclass(frozen=True)
@@ -138,3 +156,22 @@ def score(lists: list, bars: dict, spy: tuple, h: int = HORIZON) -> dict:
     done = [r["mean_excess"] for r in out if r.get("mean_excess") is not None]
     return {"lists": out, "scored": len(done), "mean_excess": round(sum(done) / len(done), 3) if done else None,
             "share_beating_spy": round(sum(1 for x in done if x > 0) / len(done), 3) if done else None}
+
+
+def review(card: dict) -> dict:
+    """The review status of a scorecard (see REVIEW RULE): WAIT / GREEN / AMBER / RED, the 6- and 12-list means, and
+    whether the record is ready for the owner to consider money (never a decision by itself)."""
+    xs = [r["mean_excess"] for r in card.get("lists", []) if r.get("mean_excess") is not None]
+    m6 = round(sum(xs[-6:]) / 6, 3) if len(xs) >= 6 else None
+    m12 = round(sum(xs[-12:]) / 12, 3) if len(xs) >= 12 else None
+    if len(xs) < MIN_LISTS:
+        status = "WAIT"
+    elif m12 is not None and m12 < RED_12:
+        status = "RED"
+    elif m6 < AMBER_6:
+        status = "AMBER"
+    else:
+        status = "GREEN"
+    return {"status": status, "scored": len(xs), "mean_last_6": m6, "mean_last_12": m12,
+            "bands": {"amber_6": AMBER_6, "red_12": RED_12, "go_12": GO_12},
+            "eligible_for_owner_review": len(xs) >= GO_MIN_LISTS and m12 is not None and m12 >= GO_12}

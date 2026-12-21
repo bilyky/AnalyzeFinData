@@ -96,7 +96,19 @@ not traded. Research data only; nothing in the trade run reads it.
   (`CachedBars`: split-adjusted closes through `risk_utils._load_ohlcv_bars`; transitional until
   `market_data`'s `OhlcvService` serves split-adjusted bars).
 
+**Review rule (owner 2026-12-21, fixed before the first live list):** `domain.momentum.review`.
+One list a month swings widely, and confirming the edge from live lists alone would take about 36
+months, so the shadow's job is to catch a break. The bands are the backtest's own distribution of
+this score (178 lists, 2012-2026, the study's own years, so somewhat flattering):
+- **WAIT** under 6 scored lists;
+- **AMBER** when the last 6 lists average below -1.40 points (the backtest's 5th percentile);
+- **RED** when the last 12 average below -0.06 (5th percentile): the edge looks broken, so flag it on
+  the roadmap and stop considering it for money;
+- **GREEN** otherwise.
+`eligible_for_owner_review` needs 12 scored lists and a 12-list mean of at least +0.60 (10th
+percentile). Even then the owner decides, and any money goes in small and under the study's stops.
+
 **Wiring:** `aether.bootstrap.research_momentum()`. The daily Oracle run
 (`aether_oracle.momentum_shadow_section`) records the list and adds a one-line email note on the
-run that records it. `python scripts/monitoring/momentum_shadow.py` prints the scorecard
+run that records it, with the review status. `python scripts/monitoring/momentum_shadow.py` prints the scorecard
 (`--record` records a missing month by hand).

@@ -90,6 +90,30 @@ class TestScore(unittest.TestCase):
         self.assertEqual(sc["share_beating_spy"], 1.0)
 
 
+class TestReview(unittest.TestCase):
+    def _card(self, xs):
+        return {"lists": [{"mean_excess": x} for x in xs] + [{"status": "pending"}]}
+
+    def test_statuses(self):
+        self.assertEqual(m.review(self._card([5.0] * 5))["status"], "WAIT")
+        self.assertEqual(m.review(self._card([5.0] * 6))["status"], "GREEN")
+        amber = m.review(self._card([5.0] * 6 + [-2.0] * 6))
+        self.assertEqual(amber["status"], "AMBER")                  # 6-list mean -2.0 < -1.40, 12-list +1.5 fine
+        self.assertAlmostEqual(amber["mean_last_6"], -2.0)
+        self.assertEqual(m.review(self._card([5.0] * 7 + [-1.0] * 5))["status"], "GREEN")    # 6-list mean 0.0
+        red = m.review(self._card([0.5] * 6 + [-1.0] * 6))         # 12-list mean -0.25 < -0.06
+        self.assertEqual(red["status"], "RED")
+        self.assertEqual(m.review(self._card([-0.2] * 6))["status"], "GREEN")   # 6-list -0.2 is above amber
+
+    def test_red_before_amber_and_eligibility(self):
+        rv = m.review(self._card([-3.0] * 12))
+        self.assertEqual(rv["status"], "RED")
+        self.assertFalse(rv["eligible_for_owner_review"])
+        self.assertFalse(m.review(self._card([5.0] * 11))["eligible_for_owner_review"])    # needs 12 lists
+        self.assertTrue(m.review(self._card([0.6] * 12))["eligible_for_owner_review"])     # at the bar
+        self.assertFalse(m.review(self._card([0.59] * 12))["eligible_for_owner_review"])
+
+
 class _FakeBars:
     def __init__(self, bars):
         self.b = bars
@@ -184,10 +208,17 @@ class TestWiring(unittest.TestCase):
         lst = MomentumList("2026-11-30", "2026-12-01", 500, (Pick("NVDA", 1.2, 3.0, 100.0), Pick("A&B", 1.0, 3.0, 5.0)))
         fake = mock.Mock()
         fake.record.return_value = (lst, "recorded")
+        fake.scorecard.return_value = {"review": m.review({"lists": []})}
         with mock.patch.object(aether_oracle.bootstrap, "research_momentum", return_value=fake):
             note = aether_oracle.momentum_shadow_section()
         self.assertIn("NVDA", note)
         self.assertIn("A&amp;B", note)
+        self.assertIn("review starts at 6", note)
+        fake.scorecard.return_value = {"review": m.review({"lists": [{"mean_excess": -2.0}] * 6})}
+        with mock.patch.object(aether_oracle.bootstrap, "research_momentum", return_value=fake):
+            note = aether_oracle.momentum_shadow_section()
+        self.assertIn("<b>AMBER</b>", note)
+        self.assertIn("last 6 lists -2.0", note)
         for status in ("already_recorded", "no_complete_month", "no_eligible_symbols"):
             fake.record.return_value = (None, status)
             with mock.patch.object(aether_oracle.bootstrap, "research_momentum", return_value=fake), \

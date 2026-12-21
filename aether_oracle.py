@@ -507,14 +507,24 @@ def momentum_shadow_section() -> str:
     show a short note on the run that records it. No order, no score change; the list is scored before any money
     follows it. Never raises."""
     try:
-        lst, status = bootstrap.research_momentum(log=_oracle_log).record()
+        svc = bootstrap.research_momentum(log=_oracle_log)
+        lst, status = svc.record()
         if status != "recorded":
             return ""
         names = ", ".join(html.escape(p.symbol) for p in lst.picks)
+        rv = svc.scorecard()["review"]
+        if rv["status"] == "WAIT":
+            track = f"Record: {rv['scored']} scored list(s); the review starts at 6."
+        else:
+            m12 = "n/a" if rv["mean_last_12"] is None else f"{rv['mean_last_12']:+.1f}"
+            track = (f"Review: <b>{rv['status']}</b> (last 6 lists {rv['mean_last_6']:+.1f}, last 12 {m12} points vs SPY "
+                     f"per 20 sessions; amber below {rv['bands']['amber_6']}, red below {rv['bands']['red_12']}).")
+            if rv["eligible_for_owner_review"]:
+                track += " The record meets the bar for the owner to consider a small, stopped allocation."
         return ("<div style='font-size: 12px; color: #8b949e; padding: 8px 2px; border-top: 1px solid #30363d;'>"
-                f"<b>Momentum top 10 (shadow, no action), {html.escape(lst.as_of)}:</b> {names}. R&amp;D #145 passed its "
-                "backtest but most of the gain came from a few stocks, so this list is only recorded and scored "
-                "(<code>scripts/monitoring/momentum_shadow.py</code>).</div>")
+                f"<b>Momentum top 10 (shadow, no action), {html.escape(lst.as_of)}:</b> {names}. {track} R&amp;D #145 "
+                "passed its backtest but most of the gain came from a few stocks, so this list is only recorded and "
+                "scored (<code>scripts/monitoring/momentum_shadow.py</code>).</div>")
     except Exception as e:
         _oracle_log.warning(f"[Momentum shadow] skipped: {e}")
         return ""

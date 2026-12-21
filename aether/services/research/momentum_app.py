@@ -9,7 +9,7 @@ from __future__ import annotations
 import datetime
 
 from aether.logger import get_logger
-from aether.services.research.domain.momentum import build_list, last_complete_month_end, score
+from aether.services.research.domain.momentum import build_list, last_complete_month_end, review, score
 from aether.services.research.ports import BarsSource, MomentumLog
 
 SPY = "SPY"
@@ -40,7 +40,9 @@ class MomentumShadow:
         return lst, "recorded"
 
     def scorecard(self) -> dict:
-        """Every logged list scored against today's bars (see domain.momentum.score)."""
+        """Every logged list scored against today's bars (domain.momentum.score), with the review status."""
         lists = self._log.read()
         names = {p.symbol for x in lists for p in x.picks}
-        return score(lists, {s: self._bars.bars(s) for s in names}, self._bars.bars(SPY))
+        card = score(lists, {s: self._bars.bars(s) for s in names}, self._bars.bars(SPY))
+        card["review"] = review(card)
+        return card
