@@ -165,6 +165,14 @@ def _diagonal(prices: list, up: bool) -> bool:
             and w[4] < w[2] < w[0])
 
 
+def project(base: float, start: float, end: float, ratio: float) -> float:
+    """Extend from `base` by `ratio` x the move start->end, in log terms (a percentage move), so a target
+    never crosses zero. Amendment 2026-12-21 after the first S1 run: the linear form gave NOW a negative target."""
+    if base <= 0 or start <= 0 or end <= 0:
+        return base
+    return base * math.exp(ratio * math.log(end / start))
+
+
 def count(dates: list, closes: list, timeline: str) -> WaveState:
     """The current wave state on one timeline, from the newest pivots backwards."""
     bars, thr = TIMELINES[timeline]
@@ -196,7 +204,7 @@ def count(dates: list, closes: list, timeline: str) -> WaveState:
         moving = last > pr[4] if up else last < pr[4]
         if all(rules.values()) and moving:
             w = wave_lengths(pr, up)
-            tgt = pr[4] + (1 if up else -1) * W5_PROJECTION * w[0]
+            tgt = project(pr[4], pr[0], pr[1], W5_PROJECTION)
             st.stage, st.direction, st.pivots, st.rules = "in_wave5", ("up" if up else "down"), five, rules
             st.ratios, st.clean = ratios_and_clean(pr, up)
             st.target = round(tgt, 4)
@@ -211,7 +219,7 @@ def count(dates: list, closes: list, timeline: str) -> WaveState:
         beyond = last > pr[1] if up else last < pr[1]
         if all(rules.values()) and beyond:
             w = wave_lengths(pr, up)
-            tgt = pr[2] + (1 if up else -1) * W3_PROJECTION * w[0]
+            tgt = project(pr[2], pr[0], pr[1], W3_PROJECTION)
             st.stage, st.direction, st.pivots, st.rules = "in_wave3", ("up" if up else "down"), three, rules
             st.ratios, st.clean = ratios_and_clean(pr, up)
             st.target = round(tgt, 4)

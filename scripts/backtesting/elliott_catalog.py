@@ -24,7 +24,7 @@ STAGE_TEXT = {"in_wave3": "in wave 3", "in_wave5": "in wave 5", "complete5": "5 
 def _line(r: dict) -> str:
     pos = f", {r['progress'] * 100:.0f}% of the way to {r['target']:.2f}" if r.get("progress") is not None else ""
     start = r["pivots"][0]
-    return (f"{r['symbol']:6s} {r['timeline']:6s} {r['direction']:4s} {STAGE_TEXT[r['stage']]:12s} "
+    return (f"{r['tier']:6s} {r['symbol']:6s} {r['timeline']:6s} {r['direction']:4s} {STAGE_TEXT[r['stage']]:12s} "
             f"clean {r['clean']:.2f} | last {r['last_price']:.2f} ({r['last_date']}){pos} | "
             f"from {start['price']:.2f} on {start['date']}")
 
@@ -40,7 +40,7 @@ def main(argv=None) -> int:
     easy = snap["easy"]
     w = sys.stdout.write
     w(f"Elliott catalog (R&D #119 S1): {snap['symbols_counted']} symbols counted, {snap['symbols_skipped']} "
-      f"skipped (under a year of bars); {len(easy)} easy matches, {len(snap['diagonals'])} recent diagonals\n")
+      f"skipped (under a year of bars), {snap['symbols_stale']} stale; {len(easy)} easy matches ({sum(r['tier'] == 'strong' for r in easy)} strong), {len(snap['diagonals'])} recent diagonals\n")
     by_tl = {}
     for r in easy:
         by_tl[r["timeline"]] = by_tl.get(r["timeline"], 0) + 1

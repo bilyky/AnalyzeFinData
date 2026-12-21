@@ -9,7 +9,8 @@ from aether import ledgers
 from aether.services.research.adapters.elliott_catalog_files import FileCatalogStore
 from aether.services.research.adapters.ohlcv_files import OhlcvFileBars
 from aether.services.research.domain import elliott as e
-from aether.services.research.elliott_app import EASY_MIN_CLEAN, ElliottCatalog, bars_since_last_pivot, is_easy
+from aether.services.research.elliott_app import (EASY_MIN_CLEAN, ElliottCatalog, bars_since_last_pivot, is_easy,
+                                                  is_fresh, tier)
 
 
 def series(path, steps=5, tail=()):
@@ -71,6 +72,12 @@ class TestRules(unittest.TestCase):
         self.assertLess(rough, 0.5)
 
 
+class TestProjection(unittest.TestCase):
+    def test_log_projection_never_crosses_zero(self):
+        self.assertGreater(e.project(80, 205, 100, 1.618), 0)      # a deep decline, projected further down
+        self.assertAlmostEqual(e.project(100, 100, 110, 1.0), 110)
+
+
 class TestCount(unittest.TestCase):
     def setUp(self):
         e.TIMELINES["t5"] = ("daily", 0.05)
@@ -88,14 +95,14 @@ class TestCount(unittest.TestCase):
         d, c = series(UP[:5] + [118])          # beyond the wave-4 low (112), wave 5 under way
         s = e.count(d, c, "t5")
         self.assertEqual(s.stage, "in_wave5")
-        self.assertAlmostEqual(s.target, 112 + (110 - 100))
-        self.assertAlmostEqual(s.progress, (118 - 112) / 10, places=3)
+        self.assertAlmostEqual(s.target, 112 * 1.1, places=3)          # wave 5 = wave 1 in percentage terms
+        self.assertAlmostEqual(s.progress, (118 - 112) / (112 * 1.1 - 112), places=3)
 
     def test_in_wave3(self):
         d, c = series([100, 110, 104, 113])
         s = e.count(d, c, "t5")
         self.assertEqual(s.stage, "in_wave3")
-        self.assertAlmostEqual(s.target, 104 + 1.618 * 10, places=3)
+        self.assertAlmostEqual(s.target, 104 * 1.1 ** 1.618, places=3)
 
     def test_overlap_is_a_diagonal_not_an_impulse(self):
         d, c = series([100, 120, 108, 124, 115, 126], tail=[122, 118, 113])
@@ -152,7 +159,8 @@ class TestCatalog(unittest.TestCase):
         perfect = [100, 140, 115.3, 180, 155.3, 195.3]     # .618/1.618/.382/1.0, every swing over 12%
         bars = FakeBars({"GOOD": self._long(perfect, tail=[185, 175, 168]), "FLAT": self._long([100, 101, 100, 101])})
         store = FakeStore()
-        snap = ElliottCatalog(bars, store).run(day="2026-12-21")
+        last = bars.data["GOOD"][0][-1]
+        snap = ElliottCatalog(bars, store).run(as_of=last, day="2026-12-21")
         good = [r for r in snap["easy"] if r["symbol"] == "GOOD" and r["timeline"] == "medium"]
         self.assertEqual(len(good), 1, snap["easy"])
         self.assertEqual(good[0]["stage"], "complete5")
@@ -161,7 +169,7 @@ class TestCatalog(unittest.TestCase):
         self.assertFalse([r for r in snap["easy"] if r["symbol"] == "FLAT"])
         self.assertIn("2026-12-21", store.saved)
         self.assertTrue(any(r["symbol"] == "GOOD" and r["timeline"] == "medium" for r in store.rows))
-        self.assertEqual(set(store.rows[0]), {"run_day", "as_of", "symbol", "timeline", "stage", "direction", "clean",
+        self.assertEqual(set(store.rows[0]), {"run_day", "as_of", "symbol", "timeline", "stage", "tier", "direction", "clean",
                                               "progress", "target", "last_price", "last_date", "pivots"})
 
     def test_short_history_is_skipped(self):
@@ -175,6 +183,25 @@ class TestCatalog(unittest.TestCase):
         self.assertFalse(is_easy(s, 91))
         self.assertFalse(is_easy(e.WaveState(timeline="medium", stage="complete5", clean=0.59), 10))
         self.assertFalse(is_easy(e.WaveState(timeline="medium", stage="diagonal5", clean=0.9), 10))
+
+    def test_stale_series_is_skipped(self):
+        bars = FakeBars({"OLD": self._long([100, 140, 115.3, 180, 155.3, 195.3], tail=[185, 175, 168])})
+        last = bars.data["OLD"][0][-1]
+        later = (date.fromisoformat(last) + timedelta(days=30)).isoformat()
+        snap = ElliottCatalog(bars, FakeStore()).scan(as_of=later)
+        self.assertEqual((snap["symbols_counted"], snap["symbols_stale"], snap["easy"]), (0, 1, []))
+
+    def test_freshness_window(self):
+        self.assertTrue(is_fresh("2026-12-18", "2026-12-21"))
+        self.assertTrue(is_fresh("2026-12-11", "2026-12-21"))
+        self.assertFalse(is_fresh("2026-12-10", "2026-12-21"))
+        self.assertFalse(is_fresh(None, "2026-12-21"))
+
+    def test_strong_tier_needs_a_late_stage_and_three_ratios(self):
+        r3 = {"w2/w1": 0.6, "w3/w1": 1.6, "w4/w3": 0.4}
+        self.assertEqual(tier(e.WaveState(timeline="medium", stage="in_wave5", ratios=r3)), "strong")
+        self.assertEqual(tier(e.WaveState(timeline="medium", stage="in_wave3", ratios={"w2/w1": 0.6})), "easy")
+        self.assertEqual(tier(e.WaveState(timeline="medium", stage="complete5", ratios={"w2/w1": 0.6, "w3/w1": 1.6})), "easy")
 
     def test_bars_since_last_pivot_counts_on_the_timeline(self):
         d = [(date(2026, 1, 5) + timedelta(days=i)).isoformat() for i in range(21)]
