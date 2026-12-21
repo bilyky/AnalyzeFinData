@@ -169,8 +169,54 @@ class TestCatalog(unittest.TestCase):
         self.assertFalse([r for r in snap["easy"] if r["symbol"] == "FLAT"])
         self.assertIn("2026-12-21", store.saved)
         self.assertTrue(any(r["symbol"] == "GOOD" and r["timeline"] == "medium" for r in store.rows))
-        self.assertEqual(set(store.rows[0]), {"run_day", "as_of", "symbol", "timeline", "stage", "tier", "direction", "clean",
-                                              "progress", "target", "last_price", "last_date", "pivots"})
+        self.assertEqual(set(store.rows[0]), {"run_day", "as_of", "code_version", "symbol", "timeline", "stage", "direction",
+                                              "easy", "tier", "clean", "progress", "target", "last_price", "last_date",
+                                              "pivots", "note", "repro"})
+
+    def test_every_detection_is_recorded_with_a_note_and_repro(self):
+        ragged = [100, 150, 130, 260, 220, 280]     # rules hold, ratios far from Fibonacci: a count, not easy
+        bars = FakeBars({"RAG": self._long(ragged, tail=[260, 240, 230])})
+        store = FakeStore()
+        last = bars.data["RAG"][0][-1]
+        snap = ElliottCatalog(bars, store).run(as_of=last, day="d", command="cmd", code_version="abc1234")
+        rag = [r for r in snap["detected"] if r["symbol"] == "RAG" and r["timeline"] == "medium"]
+        self.assertEqual(len(rag), 1)
+        self.assertFalse(rag[0]["easy"])
+        self.assertNotIn(rag[0], snap["easy"])
+        self.assertEqual(len(store.rows), len(snap["detected"]))
+        self.assertIn("5 waves done", rag[0]["note"])
+        self.assertIn("150.00", rag[0]["note"])
+        d, c = bars.closes("RAG", last)
+        self.assertEqual(rag[0]["repro"]["bars"], len(c))
+        self.assertEqual(rag[0]["repro"]["last"], last)
+        self.assertEqual(snap["repro"]["code_version"], "abc1234")
+        self.assertEqual(snap["repro"]["command"], "cmd")
+
+    def test_verify_reproduces_and_flags_changed_bars(self):
+        perfect = [100, 140, 115.3, 180, 155.3, 195.3]
+        bars = FakeBars({"GOOD": self._long(perfect, tail=[185, 175, 168])})
+        last = bars.data["GOOD"][0][-1]
+        app = ElliottCatalog(bars, FakeStore())
+        snap = app.run(as_of=last, day="d")
+        self.assertTrue(snap["detected"])
+        self.assertEqual(app.verify(snap), [])
+        d, c = bars.data["GOOD"]
+        bars.data["GOOD"] = (d, c[:-1] + [c[-1] * 1.01])
+        self.assertTrue(app.verify(snap))
+        bars.data["GOOD"] = (d, c)
+        snap["detected"][0]["stage"] = "in_wave3"
+        self.assertTrue(any("count differs" in p for p in app.verify(snap)))
+
+    def test_describe_names_scale_stage_pivots_and_rules(self):
+        d, c = series(UP, tail=[120, 116, 111])
+        e.TIMELINES["t5"] = ("daily", 0.05)
+        try:
+            txt = e.describe(e.count(d, c, "t5"))
+        finally:
+            e.TIMELINES.pop("t5", None)
+        for part in ("t5 (daily closes, 5% swings)", "up impulse", "5 waves done", "L 100.00", "H 124.00", "Rules: all pass"):
+            self.assertIn(part, txt)
+        self.assertEqual(e.describe(e.WaveState(timeline="short")), "")
 
     def test_short_history_is_skipped(self):
         d, c = series(UP)

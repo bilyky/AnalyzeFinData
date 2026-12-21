@@ -253,3 +253,25 @@ def finished_events(dates: list, closes: list, timeline: str) -> list:
         out.append({"kind": kind, "direction": "up" if up else "down", "i": i, "date": d[i],
                     "prices": pr, "p4": pr[4], "clean": clean, "timeline": timeline})
     return out
+
+
+STAGE_TEXT = {"in_wave3": "waves 1-2 done, wave 3 under way", "in_wave5": "waves 1-4 done, wave 5 under way",
+              "complete5": "5 waves done", "diagonal5": "5 waves done as an ending diagonal (wave 4 overlaps wave 1)"}
+
+
+def describe(st: WaveState) -> str:
+    """One plain-text line a person can check on a chart: scale, direction, stage, each pivot, ratios."""
+    if not st.stage:
+        return ""
+    bars, thr = TIMELINES[st.timeline]
+    pts = " -> ".join(f"{p.kind} {p.price:.2f} ({p.date})" for p in st.pivots)
+    txt = (f"{st.timeline} ({bars} closes, {thr:.0%} swings): {st.direction} impulse, {STAGE_TEXT[st.stage]}. "
+           f"Pivots p0..p{len(st.pivots) - 1}: {pts}. Last {st.last_price:.2f} ({st.last_date}).")
+    if st.target is not None:
+        prog = f", {st.progress:.0%} of the way" if st.progress is not None else ""
+        txt += f" Projected end of the current wave {st.target:.2f}{prog}."
+    if st.ratios:
+        txt += " Ratios " + ", ".join(f"{k} {v:.3f}" for k, v in st.ratios.items()) + f" (clean {st.clean:.2f})."
+    failed = [k for k, v in st.rules.items() if not v]
+    txt += " Rules: " + ("all pass." if not failed else "failed " + ", ".join(failed) + ".")
+    return txt
