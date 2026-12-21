@@ -53,6 +53,10 @@ class BarSource(Protocol):
 
     def closes(self, symbol: str, as_of: str | None = None) -> tuple[list[str], list[float]]: ...
 
+    def ohlc(self, symbol: str, as_of: str | None = None) -> tuple[list, list, list, list]:
+        """(dates, highs, lows, closes), split-adjusted like `closes` (stage B pivots at highs/lows)."""
+        ...
+
 
 class CatalogStore(Protocol):
     """The Elliott catalog: a dated snapshot plus an append-only log. The adapter is the only writer."""

@@ -75,41 +75,64 @@ def weekly(dates: list, closes: list) -> tuple:
     return out_d, out_c
 
 
-def zigzag(dates: list, closes: list, threshold: float) -> list:
-    """Alternating H/L pivots on closes. The last one is provisional (not yet reversed by `threshold`)."""
+def weekly_ohlc(dates: list, highs: list, lows: list, closes: list) -> tuple:
+    """Weekly bars: each ISO week's last date and close, its highest high and lowest low."""
+    od, oh, ol, oc, key = [], [], [], [], None
+    for d, h, lo, c in zip(dates, highs, lows, closes):
+        y, w, _ = _date.fromisoformat(d).isocalendar()
+        if (y, w) != key:
+            od.append(d)
+            oh.append(h)
+            ol.append(lo)
+            oc.append(c)
+            key = (y, w)
+        else:
+            od[-1], oc[-1] = d, c
+            oh[-1], ol[-1] = max(oh[-1], h), min(ol[-1], lo)
+    return od, oh, ol, oc
+
+
+def zigzag(dates: list, closes: list, threshold: float, highs: list | None = None, lows: list | None = None) -> list:
+    """Alternating H/L pivots. The last one is provisional (not yet reversed by `threshold`).
+
+    With `highs`/`lows` (stage B) a high pivot sits at a bar's high and a low pivot at a bar's low, and a
+    reversal is measured from the running extreme to the opposite side of a bar. Without them both are the
+    closes, which is the original close-only counter."""
     n = len(closes)
     if n < 2 or threshold <= 0:
         return []
+    hi = highs if highs is not None else closes
+    lo = lows if lows is not None else closes
     piv: list = []
     hi_i = lo_i = ext_i = 0
     trend = 0                      # +1 rising (tracking a high), -1 falling (tracking a low), 0 unknown
     for i in range(1, n):
-        c = closes[i]
         if trend == 0:
-            if c > closes[hi_i]:
+            if hi[i] > hi[hi_i]:
                 hi_i = i
-            if c < closes[lo_i]:
+            if lo[i] < lo[lo_i]:
                 lo_i = i
-            if hi_i > lo_i and closes[hi_i] >= closes[lo_i] * (1 + threshold):
-                piv.append(Pivot(lo_i, dates[lo_i], closes[lo_i], "L", confirm_i=i))
+            if hi_i > lo_i and hi[hi_i] >= lo[lo_i] * (1 + threshold):
+                piv.append(Pivot(lo_i, dates[lo_i], lo[lo_i], "L", confirm_i=i))
                 trend, ext_i = 1, hi_i
-            elif lo_i > hi_i and closes[lo_i] <= closes[hi_i] * (1 - threshold):
-                piv.append(Pivot(hi_i, dates[hi_i], closes[hi_i], "H", confirm_i=i))
+            elif lo_i > hi_i and lo[lo_i] <= hi[hi_i] * (1 - threshold):
+                piv.append(Pivot(hi_i, dates[hi_i], hi[hi_i], "H", confirm_i=i))
                 trend, ext_i = -1, lo_i
         elif trend == 1:
-            if c > closes[ext_i]:
+            if hi[i] > hi[ext_i]:
                 ext_i = i
-            elif c <= closes[ext_i] * (1 - threshold):
-                piv.append(Pivot(ext_i, dates[ext_i], closes[ext_i], "H", confirm_i=i))
+            elif lo[i] <= hi[ext_i] * (1 - threshold):
+                piv.append(Pivot(ext_i, dates[ext_i], hi[ext_i], "H", confirm_i=i))
                 trend, ext_i = -1, i
         else:
-            if c < closes[ext_i]:
+            if lo[i] < lo[ext_i]:
                 ext_i = i
-            elif c >= closes[ext_i] * (1 + threshold):
-                piv.append(Pivot(ext_i, dates[ext_i], closes[ext_i], "L", confirm_i=i))
+            elif hi[i] >= lo[ext_i] * (1 + threshold):
+                piv.append(Pivot(ext_i, dates[ext_i], lo[ext_i], "L", confirm_i=i))
                 trend, ext_i = 1, i
     if trend:
-        piv.append(Pivot(ext_i, dates[ext_i], closes[ext_i], "H" if trend == 1 else "L", confirmed=False))
+        price = hi[ext_i] if trend == 1 else lo[ext_i]
+        piv.append(Pivot(ext_i, dates[ext_i], price, "H" if trend == 1 else "L", confirmed=False))
     return piv
 
 

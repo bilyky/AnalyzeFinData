@@ -31,6 +31,7 @@ from aether.services.research.adapters.openpyxl_source import OpenpyxlResearchSo
 from aether.services.research.adapters.sec_edgar import SecEdgarFilings
 from aether.services.research.api import LabelReleases
 from aether.services.research.elliott_app import ElliottCatalog
+from aether.services.research.elliott_fit_app import ElliottFit
 from aether.services.portfolio.adapters.legacy_state import LegacyStateGateway
 from aether.services.portfolio.adapters.memory import InMemoryPortfolioQueries, InMemoryPortfolioRepository
 from aether.services.portfolio.api import (PortfolioQueries, PortfolioRepository, PortfolioService,
@@ -41,7 +42,7 @@ STARTING_CAPITAL = 10000.0
 
 __all__ = ["App", "LegacyStateGateway", "PortfolioFile", "bootstrap", "default_portfolio_files", "ledger_events", "ledger_service", "market_data_service", "market_ohlcv",
            "market_prices",
-           "research_earnings", "research_elliott", "research_source",
+           "research_earnings", "research_elliott", "research_elliott_fit", "research_source",
            "portfolio_store_kind"]
 
 # The checkout's Data/ folder, where the game keeps its state today. This is the one place
@@ -115,6 +116,13 @@ def research_elliott(*, log=None) -> ElliottCatalog:
     """The Elliott wave catalog (R&D #119 S1): split-adjusted closes from the OHLCV cache, snapshots in
     Data/, the easy-match log named in ``aether.ledgers`` (read at call time, so the test redirect applies)."""
     return ElliottCatalog(OhlcvFileBars(JsonOhlcvStore(paths.ohlcv_dir())), FileCatalogStore(paths.data_dir()), log=log)
+
+
+def research_elliott_fit(*, log=None) -> ElliottFit:
+    """The per-stock Elliott fit (R&D #119): split-adjusted OHLC from the cache, Data/elliott_fit_<day>.json
+    snapshots, the fit log named in ``aether.ledgers`` (read at call time)."""
+    return ElliottFit(OhlcvFileBars(JsonOhlcvStore(paths.ohlcv_dir())),
+                      FileCatalogStore(paths.data_dir(), name="elliott_fit", log_attr="ELLIOTT_FIT_LOG_FILE"), log=log)
 
 
 def ledger_service(*, log=None) -> LedgerService:

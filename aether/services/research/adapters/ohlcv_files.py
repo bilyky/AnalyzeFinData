@@ -31,16 +31,21 @@ class OhlcvFileBars:
     def closes(self, symbol: str, as_of: str | None = None) -> tuple[list[str], list[float]]:
         """(dates, closes) oldest first; ([], []) when missing or unreadable. Splits are back-adjusted onto
         the newest kept bar's scale after the `as_of` cut (point in time)."""
+        dates, _, _, closes = self.ohlc(symbol, as_of)
+        return dates, closes
+
+    def ohlc(self, symbol: str, as_of: str | None = None) -> tuple[list, list, list, list]:
+        """(dates, highs, lows, closes) oldest first, split-adjusted the same way; empty lists when missing."""
         try:
             ts = self.store.series(symbol) or {}
             dates = sorted(d for d, bar in ts.items() if not is_placeholder(bar) and (as_of is None or d <= as_of))
             if not dates:
-                return [], []
+                return [], [], [], []
             opens = [float(ts[d].get("1. open", 0) or 0) for d in dates]
             highs = [float(ts[d]["2. high"]) for d in dates]
             lows = [float(ts[d]["3. low"]) for d in dates]
             closes = [float(ts[d]["4. close"]) for d in dates]
         except (OSError, ValueError, KeyError, TypeError):
-            return [], []
-        _, _, adj = split_adjust_ohlcv(opens, highs, lows, closes)
-        return dates, list(adj)
+            return [], [], [], []
+        h, lo, c = split_adjust_ohlcv(opens, highs, lows, closes)
+        return dates, list(h), list(lo), list(c)

@@ -19,6 +19,7 @@ MARKER_SHADOW_FILE = _DATA / "marker_shadow.jsonl"      # markers live record ->
 BREAKER_LAST_RUN_FILE = _DATA / "breaker_last_run.json"   # the breaker's verdict of its last run -> reports
 EARNINGS_8K_LABELS_FILE = _DATA / "earnings_8k_labels.jsonl"   # AI labels of earnings press releases (research LabelStore adapter)
 ELLIOTT_CATALOG_LOG_FILE = _DATA / "elliott_catalog_log.jsonl"   # R&D #119 easy wave matches per run (research CatalogStore adapter)
+ELLIOTT_FIT_LOG_FILE = _DATA / "elliott_fit_log.jsonl"   # R&D #119 stocks where a fitted wave pattern predicts (research CatalogStore adapter)
 
 
 def trim_jsonl(path, max_lines: int) -> None:
