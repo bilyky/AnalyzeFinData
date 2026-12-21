@@ -20,6 +20,20 @@ lines instead of megabytes.
      `etrade_*.json`, `session.json`).
   A dev process using production tokens can trip the broker's bot protection or end PROD's session.
   Say plainly what could not be restored.
+- **Live access over SSH, read-only.** When PROD is reachable, read it directly instead of waiting for a
+  drop. The dev machine's `~/.ssh/config` holds the aliases (no addresses in the repo): `prod6` reaches PROD
+  over the home network through the jump laptop; the older tailnet alias may be down. Rules:
+  - **Reading is fine; any write on PROD (pull, restart, file edit) needs the owner's OK for that change.**
+  - Copies go to `Data/prod_copy/<date>/` (or use `scripts/sync/prod_morning_pull.py`, below).
+  - Quoting breaks through SSH: send PowerShell as `-EncodedCommand` (UTF-16LE base64, built with Python).
+  - **Auth state, read on PROD, no secrets printed:** `etrade.auth_status("production", probe=False)` (state,
+    breaker), `aether.chaikin_store.status(...)` (shared session row, which also proves PROD reaches the DB),
+    and `scripts/monitoring/chaikin_reauth.py --check` (Chaikin runway, never opens a browser).
+- **Morning pull for a day off the home network:** `python scripts/sync/prod_morning_pull.py` (`--dry-run`
+  first if unsure). It copies PROD bar files that are newer than dev's into `Data/Symbol_full` (each replaced
+  file backed up), the markers log, pack, game state, decision log and PROD's plan into the day's drop, and
+  writes `Data/prod_pull_status.json`. It **reports** PROD's E*TRADE issue date and Chaikin expiry but copies
+  **no tokens**: dev ignores a token file saved on another machine, by design.
 - **Extract archives into a new, empty folder** with a path-traversal check (`prod_snapshot.py extract`).
   The member timestamps already tell you which jobs ran last and which stopped.
 - **Check the clock**, then set the window: from the end of the last review to the newest log line.
