@@ -31,6 +31,7 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import ai_portfolio_game as game  # noqa: E402
 from aether.scenario.steps import price_and_settle  # noqa: E402
+from aether.services.ledger.app import LedgerService  # noqa: E402
 
 
 _TODAY = "2026-09-25"
@@ -104,7 +105,10 @@ class TestSettlement(unittest.TestCase):
         state = _state()
         prices = {"AAA": 10.0}
         _, _, m_cb, _, _, _ = _run(state, ["AAA"], ["AAA"], prices=prices)
-        m_cb.assert_called_once_with(state, prices)
+        m_cb.assert_called_once()
+        self.assertEqual(m_cb.call_args.args, (state, prices))
+        # review of #351: the stage hands the breaker its ledger service (no bootstrap in the breaker)
+        self.assertIsInstance(m_cb.call_args.kwargs["ledger"], LedgerService)
 
     def test_options_settlement_called_with_state_today_prices(self):
         state = _state()

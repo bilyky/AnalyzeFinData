@@ -11,8 +11,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from aether import bootstrap, ledgers
 from aether import circuit_breaker as cb
-from aether import ledgers
 
 _STATE = {"positions": {"AAA": {"cost": 10.0, "stop_loss": 9.0}}, "equity": 1000.0, "balance": 500.0}
 
@@ -32,7 +32,8 @@ class _Base(unittest.TestCase):
         return cb._log
 
     def trigger(self):
-        cb.log_circuit_breaker_trigger_dna("SPY -3%", _STATE, prices={}, _spy_series=[])
+        cb.log_circuit_breaker_trigger_dna("SPY -3%", _STATE, prices={}, _spy_series=[],
+                                           ledger=bootstrap.ledger_service(log=cb._log))
 
 
 class TestUnreadableLedger(_Base):
@@ -64,6 +65,40 @@ class TestNormalPaths(_Base):
         with mock.patch.object(ledgers, "TRADE_DNA_FILE", self.dna):
             self.trigger()
         self.assertEqual(json.loads(self.dna.read_text(encoding="utf-8"))[0]["type"], "CIRCUIT_BREAKER_TRIGGER")
+
+
+class TestLedgerInjection(unittest.TestCase):
+    """Review of #351: the breaker takes the ledger service from its caller and doesn't import the
+    composition root at module level."""
+
+    def test_an_injected_ledger_is_used(self):
+        fake = mock.Mock()
+        fake.breaker_trigger_logged_on.return_value = False
+        with mock.patch.object(cb, "load_vxx_prev_close", return_value=None), mock.patch.object(cb, "_log"):
+            cb.log_circuit_breaker_trigger_dna("SPY -3%", _STATE, prices={}, _spy_series=[], ledger=fake)
+        fake.record_breaker_trigger.assert_called_once()
+
+    def test_without_a_ledger_nothing_is_recorded_and_it_says_so(self):
+        with mock.patch.object(cb, "load_vxx_prev_close", return_value=None), mock.patch.object(cb, "_log") as log:
+            cb.log_circuit_breaker_trigger_dna("SPY -3%", _STATE, prices={}, _spy_series=[])
+        self.assertIn("no ledger service", log.error.call_args[0][0])
+
+    def test_enforce_passes_the_ledger_through(self):
+        fake = object()
+        with mock.patch.object(cb, "check_systemic_risk", return_value=(True, "SPY -3%")), \
+             mock.patch.object(cb, "load_spy_history", return_value=[]), \
+             mock.patch.object(cb, "log_circuit_breaker_trigger_dna") as logged, \
+             mock.patch.object(cb, "_save_record"), mock.patch.object(cb, "_log"):
+            cb.enforce_circuit_breaker({"positions": {}}, prices={}, ledger=fake)
+        self.assertIs(logged.call_args.kwargs["ledger"], fake)
+
+    def test_importing_the_breaker_does_not_load_bootstrap(self):
+        import subprocess
+        import sys
+        code = "import sys, aether.circuit_breaker; print('aether.bootstrap' in sys.modules)"
+        out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                             cwd=str(Path(__file__).resolve().parents[1]))
+        self.assertEqual(out.stdout.strip().splitlines()[-1], "False", out.stderr[-500:])
 
 
 if __name__ == "__main__":

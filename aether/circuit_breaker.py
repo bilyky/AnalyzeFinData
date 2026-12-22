@@ -15,7 +15,6 @@ import os
 import pytz
 from pathlib import Path
 from aether import ledgers, paths, risk_utils
-from aether.bootstrap import ledger_service
 from aether.services.ledger.api import BREAKER_TRIGGER
 from aether.logger import get_logger as _get_logger
 
@@ -227,12 +226,18 @@ def breaker_note(today: str | None = None) -> str | None:
     return note + "."
 
 
-def log_circuit_breaker_trigger_dna(reason: str, state: dict, prices=None, _spy_series=None):
-    """Backfeed the systemic trigger event directly into the unified Trade History DNA Ledger."""
+def log_circuit_breaker_trigger_dna(reason: str, state: dict, prices=None, _spy_series=None, ledger=None):
+    """Backfeed the systemic trigger event directly into the unified Trade History DNA Ledger.
+
+    ``ledger`` is the ledger service, passed in by the caller (the game builds it through
+    ``aether.bootstrap``; S8's trading unit of work will inject it). The breaker doesn't import the
+    composition root. Without a ledger nothing is recorded, and the error says so."""
     today = str(datetime.date.today())
     # The ledger service owns the file (R&D #78 S7). An unreadable ledger used to be read as empty
     # and then written whole, losing every closed-trade record; now nothing is written over it.
-    ledger = ledger_service(log=_log)
+    if ledger is None:
+        _log.error("Circuit breaker trigger not recorded: no ledger service was passed in.")
+        return
     try:
         if ledger.breaker_trigger_logged_on(today):  # one trigger per day
             return
@@ -276,7 +281,7 @@ def log_circuit_breaker_trigger_dna(reason: str, state: dict, prices=None, _spy_
     except Exception as e:
         _log.error(f"Failed to log circuit breaker trigger DNA: {e}")
 
-def enforce_circuit_breaker(state, prices=None) -> list[str]:
+def enforce_circuit_breaker(state, prices=None, ledger=None) -> list[str]:
     """
     If the Circuit Breaker is active, dynamically freeze buying and tighten stop-losses
     on all active positions to protect capital.
@@ -315,7 +320,7 @@ def enforce_circuit_breaker(state, prices=None) -> list[str]:
         return []
         
     _log.warning(f"CIRCUIT BREAKER TRIGGERED! Reason: {reason}")
-    log_circuit_breaker_trigger_dna(reason, state, prices, _spy_series=load_spy_history())
+    log_circuit_breaker_trigger_dna(reason, state, prices, _spy_series=load_spy_history(), ledger=ledger)
     
     # 1. Freeze all buying (clears any queued buy orders)
     queued = state.get("queued_orders", [])
