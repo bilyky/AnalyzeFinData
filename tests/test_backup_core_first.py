@@ -90,6 +90,22 @@ class BackupCoreFirstTest(unittest.TestCase):
                         logs.output)
         self.assertEqual(self._status()["last_result"], "error")
 
+    def test_core_copy_failure_also_logs_robocopy_error_lines(self):
+        # The core pass (game state, workbook, ledgers) failed the same way would have logged only an empty
+        # stderr before (#357 review): robocopy writes its errors to stdout.
+        out = "   2026/12/21 22:10:04 ERROR 32 (0x00000020) Copying File C:\\x\\Data\\ai_portfolio_game.json\n"
+
+        def run(cmd, **_kw):
+            if "/E" in cmd:
+                return _ok()
+            return subprocess.CompletedProcess(cmd, 8, stdout=out, stderr="")
+        with mock.patch("subprocess.run", side_effect=run), \
+             self.assertLogs("aether.watchdog", level="ERROR") as logs:
+            watchdog.sync_data_folder()
+        self.assertTrue(any("Core state copy failed (rc=8)" in m and "ERROR 32" in m
+                            and "ai_portfolio_game.json" in m for m in logs.output), logs.output)
+        self.assertNotIn("last_core_success", self._status())
+
     def test_robocopy_errors_caps_the_list(self):
         out = "\n".join(f"ERROR 32 file{i}" for i in range(8))
         msg = watchdog._robocopy_errors(out, limit=5)

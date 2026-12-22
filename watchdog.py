@@ -918,7 +918,9 @@ def sync_data_folder() -> bool:
                 _log.info(f"✅ Core state files copied to {dst}.")
                 _record_backup_status("core_ok")
             else:
-                _log.error(f"❌ Core state copy failed (rc={core.returncode}). Stderr: {core.stderr.strip()}")
+                # robocopy writes its errors to stdout (stderr stays empty), so name the failed files from there.
+                _log.error(f"❌ Core state copy failed (rc={core.returncode}). "
+                           f"{_robocopy_errors(core.stdout) or 'Stderr: ' + (core.stderr or '').strip()}")
         except subprocess.TimeoutExpired:
             _log.error(f"❌ Core state copy timed out ({CORE_SYNC_TIMEOUT_S}s limit reached).")
 
