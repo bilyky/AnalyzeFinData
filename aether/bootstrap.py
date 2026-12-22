@@ -26,10 +26,12 @@ from aether.services.research.adapters.ai_labeller import AiStepLabeller
 from aether.services.research.adapters.earnings_calendar import EarningsHistoryCalendar
 from aether.services.research.adapters.elliott_catalog_files import FileCatalogStore
 from aether.services.research.adapters.labels_jsonl import JsonlLabelStore
+from aether.services.research.adapters.momentum_jsonl import JsonlMomentumLog
+from aether.services.research.adapters.ohlcv_bars import CachedBars
 from aether.services.research.adapters.ohlcv_files import OhlcvFileBars
 from aether.services.research.adapters.openpyxl_source import OpenpyxlResearchSource
 from aether.services.research.adapters.sec_edgar import SecEdgarFilings
-from aether.services.research.api import LabelReleases
+from aether.services.research.api import LabelReleases, MomentumShadow
 from aether.services.research.elliott_app import ElliottCatalog
 from aether.services.research.elliott_fit_app import ElliottFit
 from aether.services.research.elliott_forward_app import ElliottForward
@@ -137,6 +139,12 @@ def research_elliott_forward(*, log=None) -> ElliottForward:
 def research_elliott_fit_store() -> FileCatalogStore:
     """Read access to the fit snapshots (the forward tracker's registry)."""
     return FileCatalogStore(paths.data_dir(), name="elliott_fit", log_attr="ELLIOTT_FIT_LOG_FILE")
+
+
+def research_momentum(*, log=None) -> MomentumShadow:
+    """The momentum top 10 in shadow (R&D #145): split-adjusted bars from the OHLCV cache and the log file named in
+    ``aether.ledgers`` (read at call time, so the test harness's redirect applies)."""
+    return MomentumShadow(CachedBars(), JsonlMomentumLog(ledgers.MOMENTUM_SHADOW_FILE), logger=log)
 
 
 def ledger_service(*, log=None) -> LedgerService:
