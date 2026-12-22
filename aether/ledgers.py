@@ -18,6 +18,7 @@ RULE_SHADOW_FILE = _DATA / "rule_shadow.jsonl"         # buy rules in shadow (pl
 MARKER_SHADOW_FILE = _DATA / "marker_shadow.jsonl"      # markers live record -> aether/marker_log (one writer)
 BREAKER_LAST_RUN_FILE = _DATA / "breaker_last_run.json"   # the breaker's verdict of its last run -> reports
 EARNINGS_8K_LABELS_FILE = _DATA / "earnings_8k_labels.jsonl"   # AI labels of earnings press releases (research LabelStore adapter)
+MOMENTUM_SHADOW_FILE = _DATA / "momentum_shadow.jsonl"   # R&D #145 momentum top 10 in shadow (research MomentumLog adapter)
 
 
 def trim_jsonl(path, max_lines: int) -> None:
