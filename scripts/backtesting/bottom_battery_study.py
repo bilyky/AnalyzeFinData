@@ -86,6 +86,7 @@ import os
 import sys
 
 import numpy as np
+from statsmodels.tsa.regime_switching.markov_regression import MarkovRegression
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "monitoring")))
@@ -308,7 +309,6 @@ def calendar_signals(days: list) -> dict:
 
 def hmm_signal(days: list, c: list) -> list:
     """Filtered high-vol probability (params fit on HMM_FIT only) falls below 0.5 after 5 days above 0.8."""
-    from statsmodels.tsa.regime_switching.markov_regression import MarkovRegression
     t0 = next(t for t, d in enumerate(days) if d >= HMM_FIT[0])
     r = np.diff(np.log(np.asarray(c[t0:], dtype=float))) * 100
     rd = days[t0 + 1:]
