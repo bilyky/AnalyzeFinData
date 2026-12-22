@@ -12,7 +12,7 @@ import html
 
 import ai_portfolio_game
 import data_api
-from aether import buy_specs, drop_risk, earnings_calendar, margin_watch, marker_log, markers, pick_eval, pick_lists, risk_utils, rule_shadow, sell_rules
+from aether import bootstrap, buy_specs, drop_risk, earnings_calendar, margin_watch, marker_log, markers, pick_eval, pick_lists, risk_utils, rule_shadow, sell_rules
 from aether.config import CFG
 from aether.risk_utils import calculate_atr, is_elite_breakout_candidate
 from aether_logger import get_logger as _get_logger
@@ -502,20 +502,49 @@ def rubber_band_section() -> str:
         return ""
 
 
+def momentum_shadow_section() -> str:
+    """R&D #145's momentum top 10 in shadow (aether/services/research): record the list once per complete month and
+    show a short note on the run that records it. No order, no score change; the list is scored before any money
+    follows it. Never raises."""
+    try:
+        svc = bootstrap.research_momentum(log=_oracle_log)
+        lst, status = svc.record()
+        if status != "recorded":
+            return ""
+        names = ", ".join(html.escape(p.symbol) for p in lst.picks)
+        rv = svc.scorecard()["review"]
+        if rv["status"] == "WAIT":
+            track = f"Record: {rv['scored']} scored list(s); the review starts at 6."
+        else:
+            m12 = "n/a" if rv["mean_last_12"] is None else f"{rv['mean_last_12']:+.1f}"
+            track = (f"Review: <b>{rv['status']}</b> (last 6 lists {rv['mean_last_6']:+.1f}, last 12 {m12} points vs SPY "
+                     f"per 20 sessions; amber below {rv['bands']['amber_6']}, red below {rv['bands']['red_12']}).")
+            if rv["eligible_for_owner_review"]:
+                track += " The record meets the bar for the owner to consider a small, stopped allocation."
+        return ("<div style='font-size: 12px; color: #8b949e; padding: 8px 2px; border-top: 1px solid #30363d;'>"
+                f"<b>Momentum top 10 (shadow, no action), {html.escape(lst.as_of)}:</b> {names}. {track} R&amp;D #145 "
+                "passed its backtest but most of the gain came from a few stocks, so this list is only recorded and "
+                "scored (<code>scripts/monitoring/momentum_shadow.py</code>).</div>")
+    except Exception as e:
+        _oracle_log.warning(f"[Momentum shadow] skipped: {e}")
+        return ""
+
+
 def run_oracle_advisory():
     """Main entry point to fetch and compile the Oracle advisory report."""
     try:
         data = _read_accounts()                 # one broker read, shared by the audit and the margin watch
         if data is None:                        # the read failed: no second attempt, no advice
-            return _unavailable_html() + rubber_band_section()
+            return _unavailable_html() + rubber_band_section() + momentum_shadow_section()
         acct = get_oracle_account(data)
         if acct is None:
-            return _unavailable_html() + margin_section(data) + rubber_band_section()
+            return _unavailable_html() + margin_section(data) + rubber_band_section() + momentum_shadow_section()
         sells, holds = audit_oracle_portfolio(acct)
         held_back = []
         buys = get_oracle_buy_candidates(acct, held_back)
         pick_eval.log_picks(pick_lists.ORACLE_BUYS, buys[:3])    # what the email shows
-        return generate_oracle_html(acct, sells, holds, buys, held_back) + margin_section(data) + rubber_band_section()
+        return (generate_oracle_html(acct, sells, holds, buys, held_back) + margin_section(data) + rubber_band_section()
+                + momentum_shadow_section())
     except Exception as e:
         _oracle_log.error("Fatal failure running AETHER Oracle advisory", exc_info=True)
         return f"<div style='color:#ff7b72; padding:20px; border:1px solid #f85149; background:#1c1313;'>AETHER Oracle Advisory failed to run today: {e}</div>"
