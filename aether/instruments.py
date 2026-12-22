@@ -29,9 +29,11 @@ _LEVERAGED_INVERSE = frozenset({
     "LABU", "LABD", "TECL", "TECS", "NUGT", "DUST", "JNUG", "JDST", "GUSH", "DRIP",
     "YINN", "YANG", "TMF", "TMV", "FNGU", "FNGD", "WEBL", "WEBS", "UVXY", "SVXY",
     "VIXY", "UVIX", "SVIX", "BOIL", "KOLD", "UCO", "SCO",
+    "DFEN", "VXX",   # 3x aerospace & defense; VIX futures (like VIXY). Found in the cache 2026-12-21 (R&D #142 audit).
 })
 _CRYPTO = frozenset({
     "BITO", "BITI", "BITX", "ETHU", "ETHD", "ETHE", "GBTC", "BTF", "YBTC", "ETHA",
+    "ETHT",          # 2x ether (ProShares Ultra Ether); found in the cache 2026-12-21.
 })
 
 # In-process cache so repeated calls within one run never re-read the JSON file.
