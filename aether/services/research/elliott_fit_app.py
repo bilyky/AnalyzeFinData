@@ -27,6 +27,8 @@ MIN_EVENTS = 8
 FIT_Z = 1.0
 HOLD_Z = 1.65
 MIN_BARS = 1000
+SHUFFLES = 40          # per-stock test: shuffles of the stock's own returns (amendment 2026-12-21)
+SHUFFLE_P = 0.05
 
 
 def _split(rows: list) -> tuple:
@@ -115,11 +117,47 @@ def note(sym: str, r: dict) -> str:
            f"{'closes' if p['basis'] == 'close' else 'highs/lows'}, target {p['multiple']}x): fit 2004-2015 "
            f"{f['hits']}/{f['events']} hits vs {f['expected']} expected (z {f['z']:.1f}); holdout 2016+ "
            f"{h['hits']}/{h['events']} vs {h['expected']} (z {h['z']:.1f}).")
+    sh = r.get("shuffle")
+    if sh:
+        txt += (f" Own-shuffle test: p {sh['p']} over {sh['draws']} shuffles -> "
+                f"{'CONFIRMED' if sh['pass'] else 'not confirmed'}.")
     live = r.get("open")
     if live:
         txt += (f" Open now: {live['direction']} setup from {live['date']}, entry {live['entry']:.2f}, "
                 f"target {live['target']:.2f}, stop {live['stop']:.2f}.")
     return txt
+
+
+def cut_index(dates: list) -> int:
+    return next((i for i, d in enumerate(dates) if d >= SPLIT), len(dates))
+
+
+def p_value(real: float | None, vals: list) -> float:
+    """Share of shuffles at or above the real value, counting the real one (no real value -> 1.0)."""
+    if real is None:
+        return 1.0
+    return (1 + sum(1 for v in vals if v >= real)) / (1 + len(vals))
+
+
+def shuffle_test(sym: str, d, h, lo, c, r: dict, draws: int = SHUFFLES) -> dict:
+    """Judge one fit against the stock's OWN randomness: replay its chosen settings on `draws` shuffles of its
+    returns (shuffled within the fit and holdout years separately, so drift is kept) and rank the real holdout
+    excess hit rate among them. p = (1 + shuffles at or above the real value) / (1 + shuffles scored)."""
+    p = r["params"]
+    real = F.excess_rate(r["holdout"])
+    cut = cut_index(d)
+    vals = []
+    for k in range(draws):
+        sh, sl, sc = F.shuffled(h, lo, c, zlib.crc32(f"{sym}:{k}".encode()), cut=cut)
+        td, th, tlo, tc = F.series_for(d, sh, sl, sc, r["timeline"])
+        rows = _Rows(td, th, tlo, tc, F.HORIZON[F.TIMELINES[r["timeline"]][0]]).get(p["swing"], p["multiple"], p["basis"], r["pattern"])
+        v = F.excess_rate(F.score(_split(rows)[1]))
+        if v is not None:
+            vals.append(v)
+    pv = p_value(real, vals)
+    vals.sort()
+    return {"draws": len(vals), "real_excess": real, "p95": vals[int(0.95 * len(vals)) - 1] if vals else None,
+            "p": round(pv, 4), "pass": real is not None and pv <= SHUFFLE_P}
 
 
 class ElliottFit:
@@ -131,17 +169,17 @@ class ElliottFit:
         if len(c) < MIN_BARS or not d or d[0] >= SPLIT:
             return []
         if placebo:
-            h, lo, c = F.shuffled(h, lo, c, zlib.crc32(sym.encode()))
-            d = d[:len(c)]
+            h, lo, c = F.shuffled(h, lo, c, zlib.crc32(sym.encode()), cut=cut_index(d))
         out = []
         for r in fit_series(d, h, lo, c):
             if not fits(r):
                 continue
+            r["shuffle"] = shuffle_test(sym, d, h, lo, c, r)
             last = r["rows"][-1] if r["rows"] else None
             r["open"] = last if last and last["open"] else None
             rec = {"symbol": sym, "stage": r["stage"], "timeline": r["timeline"], "pattern": r["pattern"],
                    "params": r["params"], "fit": r["fit"], "holdout": r["holdout"], "holdout_setups": r["hold_rows"],
-                   "open": r["open"]}
+                   "open": r["open"], "shuffle": r["shuffle"], "confirmed": r["shuffle"]["pass"]}
             if not placebo:
                 rec["note"] = note(sym, r)
                 rec["repro"] = {**bars_seen(d, c), "highs_lows_sha256": bars_seen(d, [a + b for a, b in zip(h, lo)])["closes_sha256"]}
@@ -153,6 +191,8 @@ class ElliottFit:
         ref = as_of or date.today().isoformat()
         found, counts, scanned, skipped = [], {}, 0, 0
         pl_counts: dict = {}
+        conf: dict = {}
+        pl_conf: dict = {}
         for sym in symbols or self.bars.symbols():
             d, _, _, c = self.bars.ohlc(sym, as_of)
             if len(c) < MIN_BARS or not is_fresh(d[-1] if d else None, ref) or d[0] >= SPLIT:
@@ -163,22 +203,28 @@ class ElliottFit:
                 found.append(rec)
                 k = f"{rec['stage']}/{rec['timeline']}/{rec['pattern']}"
                 counts[k] = counts.get(k, 0) + 1
+                if rec["confirmed"]:
+                    conf[k] = conf.get(k, 0) + 1
             if placebo:
                 for rec in self.scan_symbol(sym, as_of, placebo=True):
                     k = f"{rec['stage']}/{rec['timeline']}/{rec['pattern']}"
                     pl_counts[k] = pl_counts.get(k, 0) + 1
-        found.sort(key=lambda r: (r["stage"], -(r["holdout"]["z"] or 0)))
+                    if rec["confirmed"]:
+                        pl_conf[k] = pl_conf.get(k, 0) + 1
+        found.sort(key=lambda r: (not r["confirmed"], r["stage"], r["shuffle"]["p"], -(r["holdout"]["z"] or 0)))
         day = day or as_of or date.today().isoformat()
         snap = {"as_of": as_of, "symbols_scanned": scanned, "symbols_skipped": skipped,
                 "rules": {"start": START, "split": SPLIT, "min_events": MIN_EVENTS, "fit_z": FIT_Z, "hold_z": HOLD_Z,
                           "timelines": F.TIMELINES, "multiples": F.MULTIPLES, "textbook": F.TEXTBOOK,
-                          "bases": F.BASES, "horizon": F.HORIZON, "min_bars": MIN_BARS},
+                          "bases": F.BASES, "horizon": F.HORIZON, "min_bars": MIN_BARS,
+                          "shuffles": SHUFFLES, "shuffle_p": SHUFFLE_P},
                 "fits_by_cell": counts, "placebo_fits_by_cell": pl_counts if placebo else None,
+                "confirmed_by_cell": conf, "placebo_confirmed_by_cell": pl_conf if placebo else None,
                 "fits": found,
                 "repro": {"command": command, "code_version": code_version, "as_of": as_of,
                           "placebo_seed": "crc32(symbol)"}}
         snap["path"] = self.store.save(day, snap)
         self.store.append_log([{"run_day": day, "as_of": as_of, "code_version": code_version, **{k: r[k] for k in
-                                ("symbol", "stage", "timeline", "pattern", "params", "fit", "holdout", "open", "note", "repro")}}
+                                ("symbol", "stage", "timeline", "pattern", "params", "fit", "holdout", "shuffle", "confirmed", "open", "note", "repro")}}
                                for r in found])
         return snap

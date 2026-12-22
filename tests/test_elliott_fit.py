@@ -2,6 +2,7 @@
 import math
 import random
 import unittest
+import zlib
 from datetime import date, timedelta
 
 from aether.services.research import elliott_fit_app as A
@@ -118,6 +119,58 @@ def noisy_trend(seed, n=3200, d0=date(2001, 1, 1)):
     return d, [x * 1.01 for x in c], [x * 0.99 for x in c], c
 
 
+class TestOwnShuffle(unittest.TestCase):
+    def test_cut_shuffles_each_period_separately(self):
+        rng = random.Random(5)
+        c = [100.0]
+        for i in range(300):
+            c.append(c[-1] * math.exp((0.01 if i < 150 else -0.01) + rng.gauss(0, 0.02)))
+        h = [x * 1.01 for x in c]
+        lo = [x * 0.99 for x in c]
+        _, _, sc = F.shuffled(h, lo, c, 9, cut=151)
+        self.assertEqual(len(sc), len(c))
+        self.assertAlmostEqual(sc[150], c[150], places=6)        # first period's returns stay before the cut
+        self.assertAlmostEqual(sc[-1], c[-1], places=6)
+        self.assertNotEqual(sc[75], c[75])
+        _, _, whole = F.shuffled(h, lo, c, 9)
+        self.assertNotAlmostEqual(whole[150], c[150], places=3)  # without a cut the periods mix
+
+    def test_p_value(self):
+        self.assertAlmostEqual(A.p_value(0.10, [0.0] * 39 + [0.2]), 2 / 41)
+        self.assertAlmostEqual(A.p_value(0.10, [0.0] * 40), 1 / 41)
+        self.assertEqual(A.p_value(None, [0.0]), 1.0)
+
+    def test_excess_rate(self):
+        self.assertAlmostEqual(F.excess_rate({"hits": 6, "expected": 4.0, "events": 10}), 0.2)
+        self.assertIsNone(F.excess_rate({"hits": 0, "expected": 0.0, "events": 0}))
+
+    def test_shuffle_test_replays_the_chosen_settings(self):
+        d, h, lo, c = noisy_trend(4)
+        r = next(x for x in A.fit_series(d, h, lo, c, stages=("G0",)) if x["holdout"]["events"])
+        t = A.shuffle_test("X", d, h, lo, c, r, draws=5)
+        self.assertEqual(t["draws"], 5)
+        self.assertAlmostEqual(t["real_excess"], F.excess_rate(r["holdout"]))
+        self.assertEqual(t["pass"], t["p"] <= A.SHUFFLE_P)
+        self.assertEqual(A.shuffle_test("X", d, h, lo, c, r, draws=5), t)     # seeded
+
+    def test_shuffles_are_scored_on_holdout_setups(self):
+        d, h, lo, c = noisy_trend(4)
+        r = next(x for x in A.fit_series(d, h, lo, c, stages=("G0",)) if x["holdout"]["events"])
+        p = r["params"]
+        vals = []
+        for k in range(4):
+            sh, sl, sc = F.shuffled(h, lo, c, zlib.crc32(f"X:{k}".encode()), cut=A.cut_index(d))
+            td, th, tlo, tc = F.series_for(d, sh, sl, sc, r["timeline"])
+            rows = A._Rows(td, th, tlo, tc, F.HORIZON[F.TIMELINES[r["timeline"]][0]]).get(p["swing"], p["multiple"], p["basis"], r["pattern"])
+            v = F.excess_rate(F.score(A._split(rows)[1]))
+            if v is not None:
+                vals.append(v)
+        t = A.shuffle_test("X", d, h, lo, c, r, draws=4)
+        self.assertEqual(t["draws"], len(vals))
+        self.assertAlmostEqual(t["p"], round(A.p_value(t["real_excess"], vals), 4))
+        self.assertEqual(t["p95"], sorted(vals)[int(0.95 * len(vals)) - 1])
+
+
 class TestStages(unittest.TestCase):
     def test_grids_go_from_generic_to_specific(self):
         self.assertEqual(A._grid("G0", "short", "wave3"), [(0.06, 1.618, "close")])
@@ -204,8 +257,10 @@ class TestRun(unittest.TestCase):
         self.assertIsNotNone(snap["placebo_fits_by_cell"])
         self.assertEqual(len(store.rows), len(snap["fits"]))
         self.assertEqual(sum(snap["fits_by_cell"].values()), len(snap["fits"]))
+        self.assertEqual(sum(snap["confirmed_by_cell"].values()), sum(f["confirmed"] for f in snap["fits"]))
         for f in snap["fits"]:
             self.assertTrue(A.fits(f))
+            self.assertEqual(f["confirmed"], f["shuffle"]["pass"])
             self.assertIn(f["symbol"], f["note"])
             self.assertEqual(f["repro"]["last"], last)
         self.assertEqual(snap["repro"]["code_version"], "v1")

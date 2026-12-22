@@ -42,8 +42,11 @@ def main(argv=None) -> int:
         pl_stage[k.split("/")[0]] += v
     for st in ("G0", "G1", "G2"):
         w(f"  {st}: {by_stage.get(st, 0)} fits" + (f" (placebo {pl_stage.get(st, 0)})" if snap["placebo_fits_by_cell"] is not None else "") + "\n")
+    conf, plc = snap["confirmed_by_cell"], snap["placebo_confirmed_by_cell"] or {}
+    w(f"confirmed by the own-shuffle test: {sum(conf.values())} (placebo {sum(plc.values())})\n")
     for k in sorted(set(snap["fits_by_cell"]) | set(pl)):
-        w(f"    {k:26s} real {snap['fits_by_cell'].get(k, 0):4d}" + (f"  placebo {pl.get(k, 0):4d}" if pl else "") + "\n")
+        w(f"    {k:26s} fits {snap['fits_by_cell'].get(k, 0):4d} (placebo {pl.get(k, 0):4d})  "
+          f"confirmed {conf.get(k, 0):3d} (placebo {plc.get(k, 0):3d})\n")
     for f in fits[: a.top]:
         w(f["note"] + "\n")
     w(f"saved: {snap['path']}\n")

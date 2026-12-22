@@ -141,22 +141,29 @@ def evaluate(d, h, lo, c, timeline: str, pattern: str, threshold: float, multipl
     return rows
 
 
-def shuffled(highs: list, lows: list, closes: list, seed: int) -> tuple:
+def shuffled(highs: list, lows: list, closes: list, seed: int, cut: int | None = None) -> tuple:
     """A placebo series: the stock's own daily returns in a random order, each bar keeping its high/low shape.
-    Same volatility, no order, so no real wave structure."""
+    Same volatility, no order, so no real wave structure. With `cut` (the first holdout bar) the returns are
+    shuffled separately before and from the cut, so each period keeps its own drift. Same length as the input."""
     n = len(closes)
     if n < 2:
         return list(highs), list(lows), list(closes)
-    rets = [math.log(closes[i] / closes[i - 1]) for i in range(1, n) if closes[i - 1] > 0 and closes[i] > 0]
-    shape = [(highs[i] / closes[i], lows[i] / closes[i]) for i in range(1, n) if closes[i] > 0]
+    rets = [math.log(closes[i] / closes[i - 1]) if closes[i - 1] > 0 and closes[i] > 0 else 0.0 for i in range(1, n)]
+    shape = [(highs[i] / closes[i], lows[i] / closes[i]) if closes[i] > 0 else (1.0, 1.0) for i in range(1, n)]
     rng = random.Random(seed)
-    order = list(range(len(rets)))
-    rng.shuffle(order)
+    k = len(rets) if cut is None else max(0, min(len(rets), cut - 1))
+    first, second = list(range(k)), list(range(k, len(rets)))
+    rng.shuffle(first)
+    rng.shuffle(second)
+    order = first + second
     c = [closes[0]]
     for j in order:
         c.append(c[-1] * math.exp(rets[j]))
-    k = len(c)
-    sh = [shape[j] if j < len(shape) else (1.0, 1.0) for j in order]
-    h = [closes[0] if highs[0] <= 0 else highs[0]] + [c[i + 1] * max(1.0, sh[i][0]) for i in range(k - 1)]
-    lo = [closes[0] if lows[0] <= 0 else lows[0]] + [c[i + 1] * min(1.0, sh[i][1]) for i in range(k - 1)]
+    h = [highs[0] if highs[0] > 0 else closes[0]] + [c[i + 1] * max(1.0, shape[j][0]) for i, j in enumerate(order)]
+    lo = [lows[0] if lows[0] > 0 else closes[0]] + [c[i + 1] * min(1.0, shape[j][1]) for i, j in enumerate(order)]
     return h, lo, c
+
+
+def excess_rate(score_: dict) -> float | None:
+    """(hits - expected) per resolved setup."""
+    return (score_["hits"] - score_["expected"]) / score_["events"] if score_["events"] else None
