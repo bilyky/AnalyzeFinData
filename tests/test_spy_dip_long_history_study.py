@@ -73,6 +73,9 @@ def res(t=3.0, eras=(0.5, 0.5, 0.5)):
 
 
 class TestVerdict(unittest.TestCase):
+    def test_registered_bars(self):
+        self.assertEqual((lh.T1_T, lh.T2_T, lh.T3_T), (2.0, 2.4, 2.4))
+
     def test_passes(self):
         self.assertTrue(lh.passes(res(), 2.0))
         self.assertFalse(lh.passes(res(t=1.99), 2.0))

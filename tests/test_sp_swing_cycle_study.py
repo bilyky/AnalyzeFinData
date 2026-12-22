@@ -109,6 +109,25 @@ class TestSpectrum(unittest.TestCase):
         self.assertAlmostEqual(a[0], r[s.VOL_WIN] / r[:s.VOL_WIN].std())
 
 
+class TestNullAndTrainOnly(unittest.TestCase):
+    def test_shuffle_p_is_high_on_noise(self):
+        x = np.random.default_rng(7).standard_normal(3000)
+        g = s.grid()
+        obs, _ = s.max_peak(x, g)
+        self.assertGreater(s.shuffle_p(x, obs, lambda y: s.max_peak(y, g)[0], n=40), 0.2)
+
+    def test_t1_needs_both(self):
+        self.assertTrue(s.t1_pass(0.05, 0.05))
+        self.assertFalse(s.t1_pass(0.01, 0.06))
+        self.assertFalse(s.t1_pass(0.06, 0.01))
+
+    def test_d_star_sees_train_only(self):
+        days = ["1979-12-27", "1979-12-28", "1979-12-31", "1980-01-02", "1980-01-03", "1980-01-04"]
+        piv = [{"kind": "H", "idx": 0, "confirm": 1}, {"kind": "L", "idx": 2, "confirm": 3},
+               {"kind": "H", "idx": 3, "confirm": 4}, {"kind": "L", "idx": 5, "confirm": 5}]
+        self.assertEqual(s.train_down_lengths(days, piv), [2])        # the 1980 swing is TEST
+
+
 class TestPassAndVerdict(unittest.TestCase):
     def good(self):
         return {"n": 40, "t": 2.5, "halves": {"a": {"mean": 0.5}, "b": {"mean": 0.2}}, "vs_confirm": 0.3}

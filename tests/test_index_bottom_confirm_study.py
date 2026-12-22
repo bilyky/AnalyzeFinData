@@ -164,6 +164,13 @@ class TestJudge(unittest.TestCase):
     def test_t_bar(self):
         self.assertEqual(ib.judge(rows([1.0, -0.9, 1.0, -0.9] * 3))["verdict"], "NO")
 
+    def test_t_between_one_and_bar_is_no(self):
+        r = rows([2.0, 2.0, 2.0, 2.0, -1.6, -1.6, -1.6, -1.6] * 40)      # every era +0.2, t about 2
+        j = ib.judge(r)
+        self.assertTrue(1.0 < j["D"]["t"] < ib.T_PASS)
+        self.assertTrue(j["b"])
+        self.assertEqual(j["verdict"], "NO")
+
     def test_eras_rule(self):
         r = rows([3.0, 3.1, -0.1, -0.2] * 20)
         self.assertFalse(ib.judge(r)["b"])

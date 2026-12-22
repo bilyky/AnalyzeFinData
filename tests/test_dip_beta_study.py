@@ -60,6 +60,17 @@ class TestBetaAndRow(unittest.TestCase):
         self.assertGreater(r[0], 1.5)
         self.assertAlmostEqual(r[2], 10.0)                        # 44 / 40 - 1, open t+1 to close t+10
 
+    def test_beta_uses_no_future_bar(self):
+        n = db.MIN_HISTORY + 40
+        sd, sc = self._spy(n)
+        stock = [50.0 * (sc[i] / sc[0]) ** 2 for i in range(n)]
+        t = db.MIN_HISTORY + 5
+        base = db.stock_row(bars(stock, None, sd), sd, sc, t)
+        moved = list(stock)
+        moved[t + 1] = stock[t] * 3                                # a huge move the day after the signal
+        r = db.stock_row(bars(moved, stock, sd), sd, sc, t)
+        self.assertAlmostEqual(r[0], base[0])                     # beta window ends at t
+
     def test_row_ineligible(self):
         n = db.MIN_HISTORY + 40
         sd, sc = self._spy(n)
