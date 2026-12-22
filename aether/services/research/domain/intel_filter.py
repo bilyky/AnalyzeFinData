@@ -1,8 +1,8 @@
 """Which scanned emails go to the AI intel extraction. Pure: no I/O.
 
 Review of the daily-report emails, 2026-10-22..12-21: the old check passed any email whose text
-held a "$" or a keyword substring ("BUY", "PICK", ...), so shop promos (IKEA, AliExpress, Lowe's,
-Best Buy, Hims, Zillow) made up 49 of the 75 emails in PROD's intel caches, and their "R&D topics"
+held a "$" or a keyword substring ("BUY", "PICK", ...), so shop promos and personal
+notices made up 49 of the 75 emails in PROD's intel caches, and their "R&D topics"
 were noise. It also read only the text/plain part, and the subject was never MIME-decoded.
 
 Rule now: an email from a known finance newsletter passes; any other passes only when its text
@@ -75,13 +75,14 @@ def finance_terms(text: str) -> set:
 
 
 def intel_verdict(sender: str, subject: str, body: str, allow_senders=None) -> tuple:
-    """(passes, reason) for one email. ``allow_senders`` empty or None means the default list."""
-    if any(p in (subject or "").lower() for p in SKIP_SUBJECT_PHRASES):
-        return False, "skipped subject"
+    """(passes, reason) for one email. ``allow_senders`` empty or None means the default list.
+    An allowed sender passes first; the subject skip applies only to other mail."""
     allow = [a for a in (allow_senders or DEFAULT_ALLOW_SENDERS) if str(a).strip()]
     sender_l = (sender or "").lower()
-    if any(str(a).lower() in sender_l for a in allow):
-        return True, "allowed sender"
+    if any(str(a).lower() in sender_l for a in allow):    # before the subject skip: an allowed
+        return True, "allowed sender"                       # newsletter's "Insider transaction alert" stays
+    if any(p in (subject or "").lower() for p in SKIP_SUBJECT_PHRASES):
+        return False, "skipped subject"
     found = finance_terms(f"{subject} {body}")
     if len(found) >= MIN_FINANCE_TERMS:
         return True, f"finance words: {', '.join(sorted(found))}"

@@ -1,7 +1,7 @@
 """The intel marketing filter (research service domain) and its use in external_intel.
 
-Daily-report review 2026-12-21: 49 of the 75 emails in PROD's intel caches were shop promos (IKEA,
-AliExpress, Lowe's, Best Buy...). The old check passed any email holding a "$" or a keyword
+Daily-report review 2026-12-21: 49 of the 75 emails in PROD's intel caches were shop promos and
+personal notices. The old check passed any email holding a "$" or a keyword
 substring, read only text/plain, and never decoded the subject (reports showed "=?UTF-8?B?...").
 """
 import unittest
@@ -13,13 +13,13 @@ from unittest import mock
 from aether.services.research import api as research_api
 from aether.services.research.domain import intel_filter as f
 
-LOWES_RAW_SUBJECT = ("=?UTF-8?B?VXAgdG8gMzUlIE9GRiBzZWxlY3QgYXBwbGlhbmNlcz8gTm93IHdl?=\r\n"
+PROMO_RAW_SUBJECT = ("=?UTF-8?B?VXAgdG8gMzUlIE9GRiBzZWxlY3QgYXBwbGlhbmNlcz8gTm93IHdl?=\r\n"
                      " =?UTF-8?B?4oCZcmUgdGFsa2luZw==?=")
 
 
 class DecodeSubjectTest(unittest.TestCase):
     def test_rfc2047_subject_is_decoded(self):
-        self.assertEqual(f.decode_subject(LOWES_RAW_SUBJECT),
+        self.assertEqual(f.decode_subject(PROMO_RAW_SUBJECT),
                          "Up to 35% OFF select appliances? Now we’re talking")
 
     def test_plain_and_empty_subjects(self):
@@ -55,8 +55,8 @@ class IntelVerdictTest(unittest.TestCase):
     def test_shop_promos_with_prices_are_skipped(self):
         for sender, subject, body in [
             ('"Lowe\'s Pro" <x@e.lowes.com>', "2 FREE power tools. Both DEWALT.", "Buy now, $199. Pick up today."),
-            ('"IKEA Family" <x@ikea.example>', "Hurry! Final days to save up to $100", "Shop the sale $4.99"),
-            ("AliExpress <x@ae.example>", "Restocked: Up to 90% off now", "Get coupon codes, $1 deals, best pick"),
+            ('"Home Store" <x@home.example>', "Hurry! Final days to save up to $100", "Shop the sale $4.99"),
+            ("Bargain Mart <x@mart.example>", "Restocked: Up to 90% off now", "Get coupon codes, $1 deals, best pick"),
             ('"SiriusXM" <x@siriusxm.example>', "14 days of holiday favorites for $4.", "Payment options."),
         ]:
             ok, why = f.intel_verdict(sender, subject, body)
@@ -84,8 +84,15 @@ class IntelVerdictTest(unittest.TestCase):
         self.assertEqual(f.finance_terms("stocking stuffers shared via EFTPOS"), set())
         self.assertEqual(f.finance_terms("S&P 500 and the NASDAQ"), {"S&P", "NASDAQ"})
 
-    def test_skip_subjects_beat_an_allowed_sender(self):
-        self.assertFalse(f.intel_verdict("TradeSmith", "Your receipt", "")[0])
+    def test_allowed_sender_passes_before_the_subject_skip(self):
+        # review of #363: "transaction" / "milestone" in a newsletter subject must not drop it
+        self.assertEqual(f.intel_verdict("TradeSmith Daily", "Insider transaction alert", ""),
+                         (True, "allowed sender"))
+        self.assertTrue(f.intel_verdict("Chaikin PowerFeed", "Portfolio summary: 3 new picks", "")[0])
+
+    def test_skip_subjects_still_apply_to_other_senders(self):
+        self.assertEqual(f.intel_verdict("Shop <x@shop.example>", "Your receipt", "stocks earnings"),
+                         (False, "skipped subject"))
         self.assertFalse(f.intel_verdict("x", "AETHER Daily Autopilot Report", "stocks earnings")[0])
 
     def test_config_list_replaces_the_default(self):
@@ -140,7 +147,7 @@ class ScanUsesTheFilterTest(unittest.TestCase):
         self.assertEqual(ei.last_scan["candidates"], 1)
 
     def test_only_promos_reason_says_skipped(self):
-        promo = self._mail("AliExpress <x@ae.example>", "Get coupon codes today", "$1 deals", "<m3>")
+        promo = self._mail("Bargain Mart <x@mart.example>", "Get coupon codes today", "$1 deals", "<m3>")
         _, ei = self._scan([promo])
         self.assertIn("1 skipped as marketing", ei.zero_ideas_reason())
 

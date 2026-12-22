@@ -1,7 +1,7 @@
 # Intel email scan: marketing filter, decoded subjects, HTML-only emails
 
 From the review of the daily-report emails (10-22..12-21). In PROD's intel caches, 49 of the 75 scanned
-emails were shop or personal mail (IKEA, AliExpress, Lowe's, Best Buy, Hims, Zillow, bank notices). They
+emails were shop promos and personal notices. They
 passed because the old check took any email whose text held a "$" or a keyword substring ("BUY", "PICK").
 Their "R&D topics" filled the report.
 
