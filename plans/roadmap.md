@@ -344,7 +344,7 @@ A *family* of symbol-agnostic capital-preservation primitives, each placed in it
     - **Missed-winner patterns**: factor combinations present in missed winners but absent/penalized in the scoring model (signals to ADD or upweight)
     - **False-positive guard signals**: factor values common to stocks the system would have bought that lost money (signals to ADD as rejection filters or downweight)
 
-    Run with a date ~3-4 weeks back so both windows have settled OHLCV data:
+    Run the S10 half on a date ~3-4 weeks back and the L60 half ~13 weeks back (60 sessions must have settled; `rd_pattern_discovery.py` runs both since 2026-12-22):
     ```
     /pattern-discover 2026-07-01
     ```
