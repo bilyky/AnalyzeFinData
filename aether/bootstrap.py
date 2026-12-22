@@ -32,6 +32,7 @@ from aether.services.research.adapters.sec_edgar import SecEdgarFilings
 from aether.services.research.api import LabelReleases
 from aether.services.research.elliott_app import ElliottCatalog
 from aether.services.research.elliott_fit_app import ElliottFit
+from aether.services.research.elliott_forward_app import ElliottForward
 from aether.services.portfolio.adapters.legacy_state import LegacyStateGateway
 from aether.services.portfolio.adapters.memory import InMemoryPortfolioQueries, InMemoryPortfolioRepository
 from aether.services.portfolio.api import (PortfolioQueries, PortfolioRepository, PortfolioService,
@@ -123,6 +124,19 @@ def research_elliott_fit(*, log=None) -> ElliottFit:
     snapshots, the fit log named in ``aether.ledgers`` (read at call time)."""
     return ElliottFit(OhlcvFileBars(JsonOhlcvStore(paths.ohlcv_dir())),
                       FileCatalogStore(paths.data_dir(), name="elliott_fit", log_attr="ELLIOTT_FIT_LOG_FILE"), log=log)
+
+
+def research_elliott_forward(*, log=None) -> ElliottForward:
+    """The daily forward tracker for the confirmed Elliott fits (R&D #119): reads Data/elliott_fit_<day>.json,
+    keeps Data/elliott_forward_<registry day>.json, appends new and resolved setups to the forward log."""
+    bars = OhlcvFileBars(JsonOhlcvStore(paths.ohlcv_dir()))
+    return ElliottForward(bars, FileCatalogStore(paths.data_dir(), name="elliott_forward",
+                                                 log_attr="ELLIOTT_FORWARD_LOG_FILE"), log=log)
+
+
+def research_elliott_fit_store() -> FileCatalogStore:
+    """Read access to the fit snapshots (the forward tracker's registry)."""
+    return FileCatalogStore(paths.data_dir(), name="elliott_fit", log_attr="ELLIOTT_FIT_LOG_FILE")
 
 
 def ledger_service(*, log=None) -> LedgerService:

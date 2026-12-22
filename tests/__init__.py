@@ -184,6 +184,7 @@ _ledgers.BREAKER_LAST_RUN_FILE = _ledger_tmp / "breaker_last_run.json"
 _ledgers.EARNINGS_8K_LABELS_FILE = _ledger_tmp / "earnings_8k_labels.jsonl"
 _ledgers.ELLIOTT_CATALOG_LOG_FILE = _ledger_tmp / "elliott_catalog_log.jsonl"
 _ledgers.ELLIOTT_FIT_LOG_FILE = _ledger_tmp / "elliott_fit_log.jsonl"
+_ledgers.ELLIOTT_FORWARD_LOG_FILE = _ledger_tmp / "elliott_forward_log.jsonl"
 # The weekly R&D runner writes Data/pattern_discovery_<date>_ai.md (scripts/backtesting, not on sys.path).
 _sys_path_rd = str(Path(__file__).resolve().parent.parent / "scripts" / "backtesting")
 if _sys_path_rd not in sys.path:

@@ -26,6 +26,23 @@ class FileCatalogStore:
         tmp.replace(p)
         return str(p)
 
+    def load(self, day: str) -> dict | None:
+        """The saved snapshot for `day`, or None when there is none (or it is unreadable)."""
+        p = self.data_dir / f"{self.name}_{day}.json"
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+
+    def latest_day(self) -> str | None:
+        """The newest YYYY-MM-DD with a snapshot (suffixed copies such as _run1 are ignored)."""
+        days = []
+        for p in self.data_dir.glob(f"{self.name}_*.json"):
+            day = p.stem[len(self.name) + 1:]
+            if len(day) == 10 and day[4] == "-" and day[7] == "-":
+                days.append(day)
+        return max(days) if days else None
+
     def append_log(self, rows: list[dict]) -> None:
         if rows:
             ledgers.append_jsonl(Path(self.log_path or getattr(ledgers, self.log_attr)), rows, MAX_LOG_LINES)

@@ -113,6 +113,15 @@
       "description": "Re-reads SEC 8-K item 2.02 filings for our stocks (Data/earnings_history.json), fetches each new report's press release and asks the configured cheap AI tier for three labels with one fixed prompt: results beat/miss, guidance raised/lowered, tone. Writes Data/earnings_8k_labels.jsonl. New reports first, then the 2021+ backfill, at most 50 per night to start (the cheap tier is shared with the trade run). An SEC block or AI outage writes nothing, stops the run and exits 1. The prompt holds only the press-release text (no ticker or date). Only public SEC documents go to the model."
     },
     {
+      "name": "AETHER_ElliottForward",
+      "schedule": {"type": "daily", "at": "18:45"},
+      "script": "scripts/backtesting/elliott_forward.py", "args": "",
+      "time_limit_min": 30,
+      "log": "elliott_forward_task.log",
+      "summary": "Nightly: forward record of the confirmed per-stock Elliott fits (R&D #119).",
+      "description": "Reads the newest fit run (Data/elliott_fit_<day>.json), re-finds each confirmed cell's setups on the latest bars with the cell's own settings, records every setup made after the fit run once, updates outcomes (target, stop or horizon) and scores the resolved ones against the random-walk chance. Writes Data/elliott_forward_<fit day>.json and appends new and resolved setups to Data/elliott_forward_log.jsonl. Read-only on prices; no broker or AI calls. Exits 1 when there is no fit snapshot."
+    },
+    {
       "name": "AETHER_PreFlight_Audit",
       "schedule": {"type": "daily", "at": "21:30"},
       "script": "scripts/diagnostics/preflight_validator.py", "args": "--email",
