@@ -93,6 +93,7 @@ class TestRun(unittest.TestCase):
             self.assertEqual(s["stages"], ["G0", "G1"])
             self.assertTrue(s["date"] > self.reg_day or s["kind"] == "carried")
         new1 = [e for e in store.rows if e["event"] == "new"]
+        self.assertTrue(all(e["run_at"] for e in store.rows))
         self.assertEqual(len(new1), n1)
 
         s2 = app.run(self.reg, as_of=self.d[-1], day="day2")

@@ -12,7 +12,7 @@ record); every new setup and every resolution is appended to the forward log. Th
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 
 from aether.services.research.domain import elliott_fit as F
 from aether.services.research.elliott_fit_app import _Rows
@@ -63,6 +63,7 @@ class ElliottForward:
         state = self.store.load(reg_day) or {"registry_as_of": reg_day, "setups": {}}
         setups = state["setups"]
         events, watched = [], cells(registry)
+        run_at = datetime.now().isoformat(timespec="seconds")
         by_sym: dict = {}
         for c in watched:
             by_sym.setdefault(c["symbol"], []).append(c)
@@ -88,11 +89,11 @@ class ElliottForward:
                                "stop": r["stop"], "p": r["p"], "status": "open", "hit": None, "bars": None,
                                "end": None, "first_seen": day, "resolved_on": None}
                         setups[key] = rec
-                        events.append({"event": "new", "day": day, **rec})
+                        events.append({"event": "new", "day": day, "run_at": run_at, **rec})
                     st = status_of(r)
                     if rec["status"] == "open" and st != "open":
                         rec.update(status=st, hit=r["hit"], bars=r["bars"], end=r["end"], resolved_on=day)
-                        events.append({"event": "resolved", "day": day, **rec})
+                        events.append({"event": "resolved", "day": day, "run_at": run_at, **rec})
         fwd = [s for s in setups.values() if s["kind"] == "forward"]
         state.update({"updated": day, "as_of": as_of, "cells_watched": len(watched),
                       "score_forward": F.score(fwd),

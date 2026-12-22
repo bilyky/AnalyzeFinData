@@ -15,7 +15,7 @@ setup, any setup open now, a note and the bars it saw. The same run on each stoc
 from __future__ import annotations
 
 import zlib
-from datetime import date
+from datetime import date, datetime
 
 from aether.services.research.domain import elliott
 from aether.services.research.domain import elliott_fit as F
@@ -230,7 +230,9 @@ class ElliottFit:
                 "repro": {"command": command, "code_version": code_version, "as_of": as_of,
                           "placebo_seed": "crc32(symbol)"}}
         snap["path"] = self.store.save(day, snap)
-        self.store.append_log([{"run_day": day, "as_of": as_of, "code_version": code_version, **{k: r[k] for k in
+        run_at = datetime.now().isoformat(timespec="seconds")      # tells same-day reruns apart in the log
+        self.store.append_log([{"run_day": day, "run_at": run_at, "as_of": as_of, "code_version": code_version,
+                                **{k: r[k] for k in
                                 ("symbol", "stage", "timeline", "pattern", "params", "fit", "holdout", "shuffle", "confirmed", "open", "note", "repro")}}
                                for r in found])
         return snap

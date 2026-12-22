@@ -21,7 +21,7 @@ Amendments after the first run (2026-12-21, disclosed in roadmap #119; the first
 from __future__ import annotations
 
 import hashlib
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from aether.services.market_data.api import MAX_STALE_DAYS
 from aether.services.research.domain import elliott
@@ -103,7 +103,8 @@ class ElliottCatalog:
         snap["repro"] = {"command": command, "code_version": code_version, "as_of": as_of, "symbols": symbols,
                          "how": "re-run the command at this code version on the same bars; verify() checks it"}
         snap["path"] = self.store.save(day, snap)
-        self.store.append_log([{"run_day": day, "as_of": as_of, "code_version": code_version,
+        run_at = datetime.now().isoformat(timespec="seconds")      # tells same-day reruns apart in the log
+        self.store.append_log([{"run_day": day, "run_at": run_at, "as_of": as_of, "code_version": code_version,
                                 "symbol": r["symbol"], "timeline": r["timeline"], "stage": r["stage"],
                                 "direction": r["direction"], "easy": r["easy"], "tier": r["tier"],
                                 "clean": r["clean"], "progress": r["progress"], "target": r["target"],

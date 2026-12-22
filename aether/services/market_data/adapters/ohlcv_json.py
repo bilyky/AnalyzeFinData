@@ -15,6 +15,10 @@ class JsonOhlcvStore:
     def path(self, symbol) -> Path:
         return self.symbol_dir / f"{symbol}_daily.json"
 
+    def symbols(self) -> list[str]:
+        """Every symbol with a ``<SYMBOL>_daily.json`` file, sorted."""
+        return sorted(p.name[: -len("_daily.json")] for p in self.symbol_dir.glob("*_daily.json"))
+
     def series(self, symbol):
         """The ``Time Series (Daily)`` mapping; None when the file is missing. A file that is
         not valid JSON raises (callers decide what that means)."""

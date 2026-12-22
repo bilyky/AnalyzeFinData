@@ -169,7 +169,7 @@ class TestCatalog(unittest.TestCase):
         self.assertFalse([r for r in snap["easy"] if r["symbol"] == "FLAT"])
         self.assertIn("2026-12-21", store.saved)
         self.assertTrue(any(r["symbol"] == "GOOD" and r["timeline"] == "medium" for r in store.rows))
-        self.assertEqual(set(store.rows[0]), {"run_day", "as_of", "code_version", "symbol", "timeline", "stage", "direction",
+        self.assertEqual(set(store.rows[0]), {"run_day", "run_at", "as_of", "code_version", "symbol", "timeline", "stage", "direction",
                                               "easy", "tier", "clean", "progress", "target", "last_price", "last_date",
                                               "pivots", "note", "repro"})
 

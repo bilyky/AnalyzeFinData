@@ -56,6 +56,12 @@ class TestWiring(unittest.TestCase):
 
 
 class TestReads(_Base):
+    def test_symbols_lists_the_cache_files(self):
+        self.write("SPY", {})
+        self.write("KRE", {})
+        Path(self.dir, "notes.txt").write_text("x")
+        self.assertEqual(JsonOhlcvStore(self.dir).symbols(), ["KRE", "SPY"])
+
     def test_closes_and_age(self):
         self.write("AAA", _bars(3))
         self.assertEqual(self.svc.closes("AAA"), [102.0, 101.0, 100.0])  # oldest first

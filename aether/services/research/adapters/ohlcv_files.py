@@ -1,7 +1,6 @@
 """BarSource over the market-data OHLCV store (one ``Time Series (Daily)`` per symbol), split-adjusted."""
 from __future__ import annotations
 
-from pathlib import Path
 
 from aether.risk_utils import split_adjust_ohlcv
 
@@ -26,7 +25,7 @@ class OhlcvFileBars:
         self.store = store
 
     def symbols(self) -> list[str]:
-        return sorted(p.name[: -len("_daily.json")] for p in Path(self.store.symbol_dir).glob("*_daily.json"))
+        return self.store.symbols()
 
     def closes(self, symbol: str, as_of: str | None = None) -> tuple[list[str], list[float]]:
         """(dates, closes) oldest first; ([], []) when missing or unreadable. Splits are back-adjusted onto

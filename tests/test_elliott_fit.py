@@ -263,6 +263,7 @@ class TestRun(unittest.TestCase):
         self.assertEqual(snap["symbols_scanned"], 6)
         self.assertIsNotNone(snap["placebo_eligible_by_cell"])
         self.assertEqual(len(store.rows), len(snap["fits"]))
+        self.assertTrue(all(r["run_at"] and r["code_version"] == "v1" for r in store.rows))
         self.assertEqual(sum(snap["confirmed_by_cell"].values()), len(snap["fits"]))
         self.assertGreaterEqual(sum(snap["eligible_by_cell"].values()), len(snap["fits"]))
         for f in snap["fits"]:
