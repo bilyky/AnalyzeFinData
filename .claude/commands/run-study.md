@@ -26,6 +26,11 @@ rule fixed in advance, and the result recorded where the project tracks R&D (her
 - **No look-ahead:** inputs use only data available at decision time; outcomes start after it.
   Reported figures (earnings, filings, restatements) count from their **filing date**, not the
   period they describe.
+- **The outcome must share no data with the feature that picks the events.** Subtracting a "normal"
+  (a stock's trailing mean, a base) from the outcome is a trap when that base's window holds the same
+  history the feature reads: the feature then predicts the base, not the future. R&D #141's first run
+  showed t −8.6 this way; the raw outcome gave t −0.02. Evaluate the raw outcome (stock minus SPY,
+  compared within the same date or month), or prove the base ends before the feature's window.
 - **Count independent evidence, not rows.** Observations on the same date share one market move —
   compare groups *within* each date and test across dates. Overlapping horizons (10-day returns on
   consecutive days) are serially correlated: use a HAC / Newey-West t with lag = (horizon in sampling

@@ -101,7 +101,7 @@ class IntelVerdictTest(unittest.TestCase):
 
     def test_api_exports(self):
         self.assertIs(research_api.intel_verdict, f.intel_verdict)
-        self.assertEqual(research_api.API_VERSION, "0.3.0")
+        self.assertEqual(research_api.API_VERSION, "0.4.0")
 
 
 class ScanUsesTheFilterTest(unittest.TestCase):

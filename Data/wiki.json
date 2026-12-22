@@ -545,6 +545,13 @@
       "Charts: the Markers tab draws each fund's last ~250 closes with a point per firing (green next day up, red down, grey not known yet); python -m aether.marker_chart <marker> <symbol> --out file.png draws the same on price bars"
     ]
   },
+  "momentum_shadow": {
+    "title": "Momentum Top 10 (shadow)",
+    "summary": "Once a month, the 10 stocks with the best 12-month return (skipping the last month) are recorded and later scored against SPY. They are not bought and add no score.",
+    "origin": "Owner 2026-12-21: \"yes\" to a shadow of the momentum list. R&D #145 ran this list through the live portfolio rules from 2012 on: CAGR 25.4% vs SPY 12.4%, above every random list of equally volatile stocks, but the top 5 stocks made 70% of the profit.",
+    "body": "<p>The rule lives in the research service (<code>aether/services/research/domain/momentum.py</code>), the same rule as the study: at the last close of each complete month, rank every cached stock with a year of history by its return from 252 to 21 sessions back, and keep the top 10. The daily Oracle run records the list once per month in its own store, <code>Data/momentum_shadow.jsonl</code> (one writer), and adds a one-line note to the email on that run only. <code>python scripts/monitoring/momentum_shadow.py</code> prints each list's return over the next 20 sessions minus SPY's.</p><p class=\"mt-2\"><b>Review rule</b> (set before the first live list): one list a month swings widely, so the shadow is there to catch a break, not to prove the backtest. From 6 scored lists the note shows a status: <b>Amber</b> when the last 6 average below -1.40 points vs SPY, <b>Red</b> when the last 12 average below -0.06 (both the backtest's worst 5%), else Green. Red means the edge looks broken and it is dropped. Money is never automatic: after 12 lists with an average of at least +0.60 the owner may consider a small allocation under the study's stops.</p><p class=\"mt-2\">Limits: a list is not a portfolio. The study's stops, loss cap and cash rules are not applied here, so the scorecard checks that the signal still picks the stronger names; it is not a profit figure. The universe is the cached symbol list. Nothing trades on it.</p>",
+    "config": "None. Records once per complete month; the store is append-only."
+  },
   "margin_watch": {
     "title": "Oracle Margin Watch",
     "summary": "The Oracle's daily email adds a <b>Margin watch</b> for every real account with a margin loan: debt, equity, the maintenance requirement, how far holdings can fall before a call, any open call as the broker states it, and the sales that free the most requirement first.",
