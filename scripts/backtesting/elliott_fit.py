@@ -12,7 +12,6 @@ from __future__ import annotations
 import argparse
 import os
 import sys
-from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
@@ -33,20 +32,19 @@ def main(argv=None) -> int:
                                       command=cmd.strip(), code_version=code_version())
     w = sys.stdout.write
     fits = snap["fits"]
-    w(f"Elliott per-stock fit: {snap['symbols_scanned']} symbols scanned, {snap['symbols_skipped']} skipped; "
-      f"{len(fits)} fits in {len({f['symbol'] for f in fits})} symbols\n")
-    pl = snap["placebo_fits_by_cell"] or {}
-    by_stage = Counter(f["stage"] for f in fits)
-    pl_stage = Counter()
-    for k, v in pl.items():
-        pl_stage[k.split("/")[0]] += v
-    for st in ("G0", "G1", "G2"):
-        w(f"  {st}: {by_stage.get(st, 0)} fits" + (f" (placebo {pl_stage.get(st, 0)})" if snap["placebo_fits_by_cell"] is not None else "") + "\n")
+    el, pel = snap["eligible_by_cell"], snap["placebo_eligible_by_cell"] or {}
     conf, plc = snap["confirmed_by_cell"], snap["placebo_confirmed_by_cell"] or {}
-    w(f"confirmed by the own-shuffle test: {sum(conf.values())} (placebo {sum(plc.values())})\n")
-    for k in sorted(set(snap["fits_by_cell"]) | set(pl)):
-        w(f"    {k:26s} fits {snap['fits_by_cell'].get(k, 0):4d} (placebo {pl.get(k, 0):4d})  "
-          f"confirmed {conf.get(k, 0):3d} (placebo {plc.get(k, 0):3d})\n")
+    w(f"Elliott per-stock fit: {snap['symbols_scanned']} symbols scanned, {snap['symbols_skipped']} skipped; "
+      f"{sum(el.values())} eligible (placebo {sum(pel.values())}), {len(fits)} CONFIRMED in "
+      f"{len({f['symbol'] for f in fits})} symbols (placebo {sum(plc.values())})\n")
+    for st in ("G0", "G1", "G2"):
+        n = sum(v for k, v in conf.items() if k.startswith(st))
+        pn = sum(v for k, v in plc.items() if k.startswith(st))
+        e_ = sum(v for k, v in el.items() if k.startswith(st))
+        pe = sum(v for k, v in pel.items() if k.startswith(st))
+        w(f"  {st}: confirmed {n} of {e_} eligible (placebo {pn} of {pe})\n")
+    for k in sorted(set(el) | set(pel)):
+        w(f"    {k:26s} confirmed {conf.get(k, 0):3d}/{el.get(k, 0):4d}  placebo {plc.get(k, 0):3d}/{pel.get(k, 0):4d}\n")
     for f in fits[: a.top]:
         w(f["note"] + "\n")
     w(f"saved: {snap['path']}\n")

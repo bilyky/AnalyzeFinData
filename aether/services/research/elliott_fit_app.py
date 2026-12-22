@@ -6,9 +6,9 @@ Stages, generic to specific (each picks its settings on the FIT years only, then
   G1  the swing size chosen per stock from the timeline's choices;
   G2  swing size, target multiple and price basis (closes, or bar highs/lows) chosen per stock.
 
-A (stock, timeline, pattern) FITS when, at its chosen settings: the fit years have >= MIN_EVENTS resolved
-setups with z >= FIT_Z, and the holdout years have >= MIN_EVENTS with z >= HOLD_Z (hits above the random-walk
-expectation; see domain/elliott_fit.py). Each fit is recorded with its settings, both scores, every holdout
+A (stock, timeline, pattern) is CONFIRMED when, at its chosen settings: the fit years have >= MIN_EVENTS resolved
+setups with z >= FIT_Z, the holdout has >= MIN_EVENTS, and the holdout excess hit rate beats 40 shuffles of the
+stock's own returns at p <= 0.05 (amendments 1 and 2, 2026-12-21). Each fit is recorded with its settings, both scores, every holdout
 setup, any setup open now, a note and the bars it saw. The same run on each stock's shuffled returns
 (placebo) counts how many fits appear with no wave structure at all.
 """
@@ -25,7 +25,6 @@ from aether.services.research.ports import CatalogStore
 START, SPLIT = "2004-01-01", "2016-01-01"
 MIN_EVENTS = 8
 FIT_Z = 1.0
-HOLD_Z = 1.65
 MIN_BARS = 1000
 SHUFFLES = 40          # per-stock test: shuffles of the stock's own returns (amendment 2026-12-21)
 SHUFFLE_P = 0.05
@@ -105,10 +104,12 @@ def fit_series(d, h, lo, c, stages=("G0", "G1", "G2")) -> list:
     return out
 
 
-def fits(result: dict) -> bool:
+def eligible(result: dict) -> bool:
+    """Fit years pass (enough setups, z >= FIT_Z at the chosen settings) and the holdout has enough setups.
+    The holdout is then judged ONLY by the own-shuffle test (amendment 2 2026-12-21): filtering on the holdout
+    score first and then comparing with unfiltered shuffles made random series pass (run 2 placebo: 96 of 302)."""
     f, h = result["fit"], result["holdout"]
-    return (f["events"] >= MIN_EVENTS and f["z"] is not None and f["z"] >= FIT_Z
-            and h["events"] >= MIN_EVENTS and h["z"] is not None and h["z"] >= HOLD_Z and h["hits"] > h["expected"])
+    return (f["events"] >= MIN_EVENTS and f["z"] is not None and f["z"] >= FIT_Z and h["events"] >= MIN_EVENTS)
 
 
 def note(sym: str, r: dict) -> str:
@@ -139,6 +140,11 @@ def p_value(real: float | None, vals: list) -> float:
     return (1 + sum(1 for v in vals if v >= real)) / (1 + len(vals))
 
 
+def passes(real: float | None, pv: float) -> bool:
+    """Confirmed: a positive real excess hit rate that beats the shuffles at p <= SHUFFLE_P."""
+    return real is not None and real > 0 and pv <= SHUFFLE_P
+
+
 def shuffle_test(sym: str, d, h, lo, c, r: dict, draws: int = SHUFFLES) -> dict:
     """Judge one fit against the stock's OWN randomness: replay its chosen settings on `draws` shuffles of its
     returns (shuffled within the fit and holdout years separately, so drift is kept) and rank the real holdout
@@ -157,7 +163,7 @@ def shuffle_test(sym: str, d, h, lo, c, r: dict, draws: int = SHUFFLES) -> dict:
     pv = p_value(real, vals)
     vals.sort()
     return {"draws": len(vals), "real_excess": real, "p95": vals[int(0.95 * len(vals)) - 1] if vals else None,
-            "p": round(pv, 4), "pass": real is not None and pv <= SHUFFLE_P}
+            "p": round(pv, 4), "pass": passes(real, pv)}
 
 
 class ElliottFit:
@@ -172,7 +178,7 @@ class ElliottFit:
             h, lo, c = F.shuffled(h, lo, c, zlib.crc32(sym.encode()), cut=cut_index(d))
         out = []
         for r in fit_series(d, h, lo, c):
-            if not fits(r):
+            if not eligible(r):
                 continue
             r["shuffle"] = shuffle_test(sym, d, h, lo, c, r)
             last = r["rows"][-1] if r["rows"] else None
@@ -200,25 +206,25 @@ class ElliottFit:
                 continue
             scanned += 1
             for rec in self.scan_symbol(sym, as_of):
-                found.append(rec)
                 k = f"{rec['stage']}/{rec['timeline']}/{rec['pattern']}"
                 counts[k] = counts.get(k, 0) + 1
                 if rec["confirmed"]:
                     conf[k] = conf.get(k, 0) + 1
+                    found.append(rec)
             if placebo:
                 for rec in self.scan_symbol(sym, as_of, placebo=True):
                     k = f"{rec['stage']}/{rec['timeline']}/{rec['pattern']}"
                     pl_counts[k] = pl_counts.get(k, 0) + 1
                     if rec["confirmed"]:
                         pl_conf[k] = pl_conf.get(k, 0) + 1
-        found.sort(key=lambda r: (not r["confirmed"], r["stage"], r["shuffle"]["p"], -(r["holdout"]["z"] or 0)))
+        found.sort(key=lambda r: (r["stage"], r["shuffle"]["p"], -(r["holdout"]["z"] or 0)))
         day = day or as_of or date.today().isoformat()
         snap = {"as_of": as_of, "symbols_scanned": scanned, "symbols_skipped": skipped,
-                "rules": {"start": START, "split": SPLIT, "min_events": MIN_EVENTS, "fit_z": FIT_Z, "hold_z": HOLD_Z,
+                "rules": {"start": START, "split": SPLIT, "min_events": MIN_EVENTS, "fit_z": FIT_Z,
                           "timelines": F.TIMELINES, "multiples": F.MULTIPLES, "textbook": F.TEXTBOOK,
                           "bases": F.BASES, "horizon": F.HORIZON, "min_bars": MIN_BARS,
-                          "shuffles": SHUFFLES, "shuffle_p": SHUFFLE_P},
-                "fits_by_cell": counts, "placebo_fits_by_cell": pl_counts if placebo else None,
+                          "shuffles": SHUFFLES, "shuffle_p": SHUFFLE_P, "holdout_judged_by": "own-shuffle test only"},
+                "eligible_by_cell": counts, "placebo_eligible_by_cell": pl_counts if placebo else None,
                 "confirmed_by_cell": conf, "placebo_confirmed_by_cell": pl_conf if placebo else None,
                 "fits": found,
                 "repro": {"command": command, "code_version": code_version, "as_of": as_of,

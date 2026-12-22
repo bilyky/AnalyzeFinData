@@ -140,6 +140,13 @@ class TestOwnShuffle(unittest.TestCase):
         self.assertAlmostEqual(A.p_value(0.10, [0.0] * 40), 1 / 41)
         self.assertEqual(A.p_value(None, [0.0]), 1.0)
 
+    def test_passes_needs_a_positive_excess_and_a_low_p(self):
+        self.assertTrue(A.passes(0.05, 0.03))
+        self.assertFalse(A.passes(0.0, 0.03))
+        self.assertFalse(A.passes(-0.01, 0.01))
+        self.assertFalse(A.passes(0.05, 0.06))
+        self.assertFalse(A.passes(None, 0.01))
+
     def test_excess_rate(self):
         self.assertAlmostEqual(F.excess_rate({"hits": 6, "expected": 4.0, "events": 10}), 0.2)
         self.assertIsNone(F.excess_rate({"hits": 0, "expected": 0.0, "events": 0}))
@@ -211,13 +218,13 @@ class TestStages(unittest.TestCase):
         self.assertEqual([r["date"] for r in fit], ["2015-06-01"])
         self.assertEqual([r["date"] for r in hold], ["2016-01-04"])
 
-    def test_fits_needs_both_periods(self):
+    def test_eligible_needs_the_fit_years_and_enough_holdout_setups(self):
         ok = {"events": 10, "hits": 8, "expected": 5.0, "z": 2.0}
-        self.assertTrue(A.fits({"fit": ok, "holdout": ok}))
-        self.assertFalse(A.fits({"fit": {**ok, "z": 0.9}, "holdout": ok}))
-        self.assertFalse(A.fits({"fit": ok, "holdout": {**ok, "z": 1.6}}))
-        self.assertFalse(A.fits({"fit": ok, "holdout": {**ok, "events": 7}}))
-        self.assertFalse(A.fits({"fit": {**ok, "events": 7}, "holdout": ok}))
+        self.assertTrue(A.eligible({"fit": ok, "holdout": ok}))
+        self.assertTrue(A.eligible({"fit": ok, "holdout": {**ok, "z": -1.0}}))     # holdout judged by shuffles only
+        self.assertFalse(A.eligible({"fit": {**ok, "z": 0.9}, "holdout": ok}))
+        self.assertFalse(A.eligible({"fit": ok, "holdout": {**ok, "events": 7}}))
+        self.assertFalse(A.eligible({"fit": {**ok, "events": 7}, "holdout": ok}))
 
 
 class FakeBars:
@@ -254,13 +261,14 @@ class TestRun(unittest.TestCase):
         snap = A.ElliottFit(FakeBars(data), store).run(as_of=last, day="d", command="cmd", code_version="v1")
         self.assertEqual(snap["symbols_skipped"], 1)
         self.assertEqual(snap["symbols_scanned"], 6)
-        self.assertIsNotNone(snap["placebo_fits_by_cell"])
+        self.assertIsNotNone(snap["placebo_eligible_by_cell"])
         self.assertEqual(len(store.rows), len(snap["fits"]))
-        self.assertEqual(sum(snap["fits_by_cell"].values()), len(snap["fits"]))
-        self.assertEqual(sum(snap["confirmed_by_cell"].values()), sum(f["confirmed"] for f in snap["fits"]))
+        self.assertEqual(sum(snap["confirmed_by_cell"].values()), len(snap["fits"]))
+        self.assertGreaterEqual(sum(snap["eligible_by_cell"].values()), len(snap["fits"]))
         for f in snap["fits"]:
-            self.assertTrue(A.fits(f))
-            self.assertEqual(f["confirmed"], f["shuffle"]["pass"])
+            self.assertTrue(A.eligible(f))
+            self.assertTrue(f["confirmed"] and f["shuffle"]["pass"])
+            self.assertGreater(f["shuffle"]["real_excess"], 0)
             self.assertIn(f["symbol"], f["note"])
             self.assertEqual(f["repro"]["last"], last)
         self.assertEqual(snap["repro"]["code_version"], "v1")
