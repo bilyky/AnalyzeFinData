@@ -1,4 +1,4 @@
-"""Tests for scripts/backtesting/index_bottom_confirm_study.py (R&D #145): episodes and spacing, each signal's rule,
+"""Tests for scripts/backtesting/index_bottom_confirm_study.py (R&D #148): episodes and spacing, each signal's rule,
 the first-fire window, the paired outcome (cash when no signal), the era base, false starts and the verdict."""
 import datetime
 import os

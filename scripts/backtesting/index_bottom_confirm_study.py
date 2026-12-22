@@ -1,5 +1,5 @@
 """
-R&D #145 - Detect the bounce, don't predict it: does waiting for a confirmation after an S&P 500 dip beat buying the
+R&D #148 (first numbered #145; renumbered 2026-12-21 after the run because PR #361 already used #145) - Detect the bounce, don't predict it: does waiting for a confirmation after an S&P 500 dip beat buying the
 dip? (owner 2026-12-21: "but it bounces at some point, how to detect that point?", "go"). Pre-registered 2026-12-21,
 before the first run of this script.
 
@@ -238,7 +238,7 @@ def _round(x):
 def main() -> int:
     days, c, v = load_raw(os.path.join(paths.data_dir(), RAW))
     eps = episodes(c)
-    out = {"rnd": 145, "run_at": datetime.datetime.now().isoformat(timespec="seconds"),
+    out = {"rnd": 148, "run_at": datetime.datetime.now().isoformat(timespec="seconds"),
            "data": {"first": days[0], "last": days[-1], "bars": len(c), "episodes_all": len(eps)},
            "dip_alone": {}, "signals": {}}
     for name, eras in (("judged", ERAS), ("early", EARLY)):
