@@ -25,9 +25,11 @@ from aether.services.portfolio.adapters.json_queries import JsonPortfolioQueries
 from aether.services.research.adapters.ai_labeller import AiStepLabeller
 from aether.services.research.adapters.earnings_calendar import EarningsHistoryCalendar
 from aether.services.research.adapters.labels_jsonl import JsonlLabelStore
+from aether.services.research.adapters.momentum_jsonl import JsonlMomentumLog
+from aether.services.research.adapters.ohlcv_bars import CachedBars
 from aether.services.research.adapters.openpyxl_source import OpenpyxlResearchSource
 from aether.services.research.adapters.sec_edgar import SecEdgarFilings
-from aether.services.research.api import LabelReleases
+from aether.services.research.api import LabelReleases, MomentumShadow
 from aether.services.portfolio.adapters.legacy_state import LegacyStateGateway
 from aether.services.portfolio.adapters.memory import InMemoryPortfolioQueries, InMemoryPortfolioRepository
 from aether.services.portfolio.api import (PortfolioQueries, PortfolioRepository, PortfolioService,
@@ -106,6 +108,12 @@ def research_earnings(*, log=None) -> LabelReleases:
     test harness's redirect applies)."""
     return LabelReleases(SecEdgarFilings(), JsonlLabelStore(ledgers.EARNINGS_8K_LABELS_FILE), AiStepLabeller(),
                          EarningsHistoryCalendar(), log=log)
+
+
+def research_momentum(*, log=None) -> MomentumShadow:
+    """The momentum top 10 in shadow (R&D #145): split-adjusted bars from the OHLCV cache and the log file named in
+    ``aether.ledgers`` (read at call time, so the test harness's redirect applies)."""
+    return MomentumShadow(CachedBars(), JsonlMomentumLog(ledgers.MOMENTUM_SHADOW_FILE), logger=log)
 
 
 def ledger_service(*, log=None) -> LedgerService:
