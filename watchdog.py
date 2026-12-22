@@ -869,6 +869,19 @@ def is_market_hours() -> bool:
         return True
     return False
 
+
+# Browser profiles under Data/ that a running browser keeps open (E*TRADE login, Chaikin CDP
+# renewal). The full backup pass skips them.
+BROWSER_PROFILE_DIRS = ("etrade_chrome_profile", "chaikin_chrome_profile", "etrade_firefox_profile")
+
+
+def _robocopy_errors(stdout: str, limit: int = 5) -> str:
+    """The first `limit` ERROR lines robocopy printed, joined; '' if there are none."""
+    lines = [ln.strip() for ln in (stdout or "").splitlines() if "ERROR" in ln]
+    more = f" (+{len(lines) - limit} more)" if len(lines) > limit else ""
+    return " | ".join(lines[:limit]) + more if lines else ""
+
+
 def sync_data_folder() -> bool:
     """Sync the local Data folder to the backup Z: drive if available.
     Returns True on success (or skipped if drive is offline), False on error.
@@ -912,12 +925,12 @@ def sync_data_folder() -> bool:
         # 2. The full tree (caches included).
         _log.console(f"🔄 Syncing Data folder to: {dst} ...")
         # Use /E (recursive copy, NO DELETIONS) instead of /MIR to prevent data loss on backup drive.
-        # Exclude only the live chrome profile: robocopy locks/fails on its open files
-        # (Default/Crashpad/GPUPersistentCache). The Symbol/Symbol_full caches stay in the
-        # backup; SYNC_TIMEOUT_S is sized for their volume.
+        # Exclude the live browser profiles: robocopy fails on the files an open browser
+        # locks (Default/Crashpad/GPUPersistentCache), which makes every night rc >= 8.
+        # The Symbol/Symbol_full caches stay in the backup; SYNC_TIMEOUT_S is sized for them.
         cmd = [
             "robocopy", str(src), dst, "/E", "/R:1", "/W:1", "/MT:8", "/NFL", "/NDL", "/NJH", "/NJS",
-            "/XD", "etrade_chrome_profile"
+            "/XD", *BROWSER_PROFILE_DIRS,
         ]
         result = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=SYNC_TIMEOUT_S)
         if result.returncode < 8:
@@ -925,7 +938,9 @@ def sync_data_folder() -> bool:
             _record_backup_status("ok")
             return True
         else:
-            _log.error(f"❌ Robocopy sync failed (rc={result.returncode}). Stderr: {result.stderr.strip()}")
+            # robocopy prints its per-file errors on stdout; stderr is empty (PROD 12-07..12-16).
+            _log.error(f"❌ Robocopy sync failed (rc={result.returncode}). "
+                       f"{_robocopy_errors(result.stdout) or 'Stderr: ' + result.stderr.strip()}")
             _record_backup_status("error")
             return False
     except subprocess.TimeoutExpired:
