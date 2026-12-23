@@ -25,6 +25,7 @@ Per the Mandatory Backup Policy, session.json is copied to Data/Backup/ before a
 """
 import argparse
 import base64
+import ctypes
 import datetime
 import json
 import os
@@ -166,6 +167,40 @@ def _launch_chrome(port: int, profile_dir: str, url: str) -> subprocess.Popen:
     ])
 
 
+def _session_id(pid: int | None = None) -> int | None:
+    """Windows terminal-session id of a process (this one by default); None off Windows or on error.
+    Session 0 is the hidden service session (services, SSH): a window started there never shows on the desktop."""
+    if os.name != "nt":
+        return None
+    try:
+        sid = ctypes.c_ulong()
+        ok = ctypes.windll.kernel32.ProcessIdToSessionId(os.getpid() if pid is None else pid, ctypes.byref(sid))
+        return sid.value if ok else None
+    except Exception:
+        return None
+
+
+def _hidden_session() -> bool:
+    """True when a Chrome launched from here would be invisible (Windows session 0)."""
+    return _session_id() == 0
+
+
+def _close_launched_chrome(proc) -> None:
+    """Close the Chrome this run launched (and its child processes), so it doesn't keep the profile locked.
+    Only the process we started (our own Popen handle, still running) is touched."""
+    if proc is None or proc.poll() is not None:
+        return
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"],  # noqa: S603,S607 - our own child
+                           capture_output=True, timeout=30, check=False)
+        else:
+            proc.terminate()
+        _log.console("Closed the Chrome this run launched (pid %d) so the profile is free again.", proc.pid)
+    except Exception as e:
+        _log.error("Could not close the launched Chrome (pid %d): %s", proc.pid, e)
+
+
 def _session_from_store(store: dict) -> dict:
     """Map a warm tab's localStorage into the Data/session.json contract.
 
@@ -289,6 +324,7 @@ def _run_cdp_reauth(args) -> int:
     log in by hand, capture the token from localStorage, back up, save, and probe."""
     cdp.ensure_localhost_noproxy()
     endpoint = args.cdp_endpoint
+    launched = None                      # the Chrome this run started, if any (closed again on failure)
 
     if _cdp_alive(endpoint):
         _log.console("Debug Chrome already listening at %s - attaching.", endpoint)
@@ -296,6 +332,12 @@ def _run_cdp_reauth(args) -> int:
         _log.error("No debug Chrome at %s and --no-launch set; nothing to attach to.", endpoint)
         return 2
     else:
+        if _hidden_session():
+            _log.error("This run is in Windows session 0 (a service or SSH session). A Chrome launched here is "
+                       "invisible, so nobody could log in, and it would keep the Chaikin profile locked. Run this "
+                       "from the desktop instead (the scheduled task runs on the desktop).")
+            _notify_manual_reauth("CDP renewal started outside the desktop session; no browser launched")
+            return 2
         if not _find_chrome():
             _log.error("chrome.exe not found. Launch Chrome manually with "
                        "--remote-debugging-port=%d --user-data-dir=%s and re-run with --no-launch.",
@@ -305,7 +347,7 @@ def _run_cdp_reauth(args) -> int:
         _log.console("Launching Chrome at the Chaikin login page. Log in by hand (one Turnstile); "
                      "capture is automatic.")
         try:
-            _launch_chrome(_CDP_PORT, pg._CHAIKIN_PROFILE_DIR, _MEMBERS_LOGIN_URL)
+            launched = _launch_chrome(_CDP_PORT, pg._CHAIKIN_PROFILE_DIR, _MEMBERS_LOGIN_URL)
         except Exception as e:
             _log.error("Failed to launch Chrome: %s", e)
             _notify_manual_reauth(f"could not launch Chrome ({e})")
@@ -318,6 +360,7 @@ def _run_cdp_reauth(args) -> int:
                        "already open on this profile, close ALL Chrome windows and retry.", endpoint)
             _notify_manual_reauth("debug port never opened (Chrome may already be running on the "
                                   "profile without --remote-debugging-port)")
+            _close_launched_chrome(launched)
             return 2
 
     deadline = time.time() + args.login_timeout
@@ -328,6 +371,7 @@ def _run_cdp_reauth(args) -> int:
         _log.error("No valid Chaikin session captured within %ds (login not completed / Turnstile "
                    "not solved).", args.login_timeout)
         _notify_manual_reauth("login not completed within the CDP capture window")
+        _close_launched_chrome(launched)
         return 1
 
     _backup_session()

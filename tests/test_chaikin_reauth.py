@@ -130,6 +130,116 @@ class TestCdpDispatch(unittest.TestCase):
         m.assert_not_called()
 
 
+class TestCdpHiddenSession(unittest.TestCase):
+    """12-23 PROD: a --cdp run in session 0 launched an invisible Chrome, waited 600 s, exited and left that
+    Chrome holding the profile and port 9222, so the owner could not log in from the desktop."""
+
+    def _args(self, **kw):
+        a = mock.Mock(cdp_endpoint="http://localhost:9222", no_launch=False, login_timeout=0)
+        for k, v in kw.items():
+            setattr(a, k, v)
+        return a
+
+    def _patches(self, alive=False, hidden=False):
+        return [mock.patch.object(cr.cdp, "ensure_localhost_noproxy"),
+                mock.patch.object(cr, "_cdp_alive", return_value=alive),
+                mock.patch.object(cr, "_hidden_session", return_value=hidden),
+                mock.patch.object(cr, "_find_chrome", return_value="chrome.exe"),
+                mock.patch.object(cr, "_notify_manual_reauth")]
+
+    def test_session0_launches_no_browser(self):
+        ps = self._patches(hidden=True)
+        for p in ps:
+            p.start()
+        try:
+            with mock.patch.object(cr, "_launch_chrome") as launch:
+                rc = cr._run_cdp_reauth(self._args())
+            self.assertEqual(rc, 2)
+            launch.assert_not_called()
+            cr._notify_manual_reauth.assert_called_once()
+        finally:
+            for p in ps:
+                p.stop()
+
+    def test_session0_may_still_attach_to_a_running_chrome(self):
+        ps = self._patches(alive=True, hidden=True)
+        for p in ps:
+            p.start()
+        try:
+            with mock.patch.object(cr, "_launch_chrome") as launch, \
+                 mock.patch.object(cr, "_poll_for_login", return_value={}) as poll, \
+                 mock.patch.object(cr.pg, "_load_session_from_file", return_value={}):
+                rc = cr._run_cdp_reauth(self._args())
+            self.assertEqual(rc, 1)
+            launch.assert_not_called()
+            poll.assert_called_once()
+        finally:
+            for p in ps:
+                p.stop()
+
+    def test_timeout_closes_the_chrome_it_launched(self):
+        proc = mock.Mock(pid=4242)
+        proc.poll.return_value = None
+        alive = iter([False, True, True])
+        ps = self._patches()
+        for p in ps:
+            p.start()
+        try:
+            with mock.patch.object(cr, "_cdp_alive", side_effect=lambda *a, **k: next(alive, True)), \
+                 mock.patch.object(cr, "_launch_chrome", return_value=proc), \
+                 mock.patch.object(cr, "_poll_for_login", return_value={}), \
+                 mock.patch.object(cr.pg, "_load_session_from_file", return_value={}), \
+                 mock.patch.object(cr, "_close_launched_chrome") as close:
+                rc = cr._run_cdp_reauth(self._args())
+            self.assertEqual(rc, 1)
+            close.assert_called_once_with(proc)
+        finally:
+            for p in ps:
+                p.stop()
+
+    def test_attached_chrome_is_never_closed(self):
+        ps = self._patches(alive=True)
+        for p in ps:
+            p.start()
+        try:
+            with mock.patch.object(cr, "_poll_for_login", return_value={}), \
+                 mock.patch.object(cr.pg, "_load_session_from_file", return_value={}), \
+                 mock.patch.object(cr.subprocess, "run") as run:
+                rc = cr._run_cdp_reauth(self._args())
+            self.assertEqual(rc, 1)
+            run.assert_not_called()
+        finally:
+            for p in ps:
+                p.stop()
+
+    def test_close_only_touches_our_running_child(self):
+        done = mock.Mock(pid=1)
+        done.poll.return_value = 0
+        with mock.patch.object(cr.subprocess, "run") as run:
+            cr._close_launched_chrome(None)
+            cr._close_launched_chrome(done)
+        run.assert_not_called()
+        live = mock.Mock(pid=77)
+        live.poll.return_value = None
+        with mock.patch.object(cr.subprocess, "run") as run, mock.patch.object(cr.os, "name", "nt"):
+            cr._close_launched_chrome(live)
+        self.assertEqual(run.call_args[0][0], ["taskkill", "/PID", "77", "/T", "/F"])
+
+    def test_hidden_session_is_session_zero(self):
+        with mock.patch.object(cr, "_session_id", return_value=0):
+            self.assertTrue(cr._hidden_session())
+        for sid in (1, None):
+            with mock.patch.object(cr, "_session_id", return_value=sid):
+                self.assertFalse(cr._hidden_session())
+
+    def test_this_process_session_is_readable_on_windows(self):
+        sid = cr._session_id()
+        if cr.os.name == "nt":
+            self.assertIsInstance(sid, int)
+        else:
+            self.assertIsNone(sid)
+
+
 class TestNotifyOnFailure(unittest.TestCase):
     def test_headed_failure_notifies_and_returns_1(self):
         calls = []
