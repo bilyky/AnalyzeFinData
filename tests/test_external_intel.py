@@ -54,6 +54,9 @@ class TestExternalIntelResilience(unittest.TestCase):
             mock_msg.get.return_value = "" # No msg-id
             mock_msg.__getitem__.return_value = "sender"
             mock_msg.is_multipart.return_value = False
+            mock_msg.get_content_type.return_value = "text/plain"
+            mock_msg.get_filename.return_value = None
+            mock_msg.get_content_charset.return_value = None
             mock_msg.get_payload.return_value = b"DUMMY BODY"
             mock_msg_parser.return_value = mock_msg
             
@@ -142,6 +145,9 @@ class TestExternalIntelResilience(unittest.TestCase):
             mock_msg.get.return_value = "unique-msg-id-123" # Trigger deduplication
             mock_msg.__getitem__.return_value = "sender"
             mock_msg.is_multipart.return_value = False
+            mock_msg.get_content_type.return_value = "text/plain"
+            mock_msg.get_filename.return_value = None
+            mock_msg.get_content_charset.return_value = None
             mock_msg.get_payload.return_value = b"Stock alert: buy $AAPL now!"
             mock_msg_parser.return_value = mock_msg
 
@@ -187,6 +193,9 @@ class TestIntelCacheKeying(unittest.TestCase):
             mock_msg.get.return_value = incoming_msg_id          # msg.get("Message-ID", "")
             mock_msg.__getitem__.return_value = incoming_subject  # msg["subject"] / msg["from"]
             mock_msg.is_multipart.return_value = False
+            mock_msg.get_content_type.return_value = "text/plain"
+            mock_msg.get_filename.return_value = None
+            mock_msg.get_content_charset.return_value = None
             mock_msg.get_payload.return_value = b"Stock alert: buy $AAPL now!"
 
             with mock.patch("external_intel.email.message_from_bytes", return_value=mock_msg), \
@@ -241,10 +250,10 @@ class TestZeroIdeasReason(unittest.TestCase):
 
     def test_reason_per_scan_outcome(self):
         cases = [
-            ({"mailbox_errors": 1, "candidates": 0, "extraction_failures": 0}, "mailbox scan failed for 1"),
-            ({"mailbox_errors": 0, "candidates": 0, "extraction_failures": 0}, "no matching emails"),
-            ({"mailbox_errors": 0, "candidates": 5, "extraction_failures": 5}, "5 email(s) were read, but every AI extraction failed"),
-            ({"mailbox_errors": 0, "candidates": 5, "extraction_failures": 2}, "none had an idea"),
+            ({"mailbox_errors": 1, "candidates": 0, "extraction_failures": 0, "skipped": 0}, "mailbox scan failed for 1"),
+            ({"mailbox_errors": 0, "candidates": 0, "extraction_failures": 0, "skipped": 0}, "no matching emails"),
+            ({"mailbox_errors": 0, "candidates": 5, "extraction_failures": 5, "skipped": 0}, "5 email(s) were read, but every AI extraction failed"),
+            ({"mailbox_errors": 0, "candidates": 5, "extraction_failures": 2, "skipped": 0}, "none had an idea"),
         ]
         for scan, expected in cases:
             with self.subTest(scan=scan), mock.patch.dict(external_intel.last_scan, scan):
@@ -264,6 +273,9 @@ class TestZeroIdeasReason(unittest.TestCase):
             mock_msg.get.return_value = "<mid-404>"
             mock_msg.__getitem__.return_value = "Two Themes to Own"
             mock_msg.is_multipart.return_value = False
+            mock_msg.get_content_type.return_value = "text/plain"
+            mock_msg.get_filename.return_value = None
+            mock_msg.get_content_charset.return_value = None
             mock_msg.get_payload.return_value = b"Stock alert: buy $AAPL now!"
             with mock.patch("external_intel.email.message_from_bytes", return_value=mock_msg), \
                  mock.patch("external_intel.os.path.exists", return_value=False), \
@@ -272,7 +284,7 @@ class TestZeroIdeasReason(unittest.TestCase):
                 ideas = external_intel.fetch_idea_emails()
         self.assertEqual(ideas, [])
         self.assertEqual(external_intel.last_scan,
-                         {"mailbox_errors": 0, "candidates": 1, "extraction_failures": 1})
+                         {"mailbox_errors": 0, "candidates": 1, "extraction_failures": 1, "skipped": 0})
         self.assertIn("every AI extraction failed", external_intel.zero_ideas_reason())
 
         # A second scan in the same process starts from zero, and a failed login is counted.
@@ -284,7 +296,7 @@ class TestZeroIdeasReason(unittest.TestCase):
             mock_imap_cls.return_value.login.side_effect = imaplib.IMAP4.error("AUTHENTICATIONFAILED")
             self.assertEqual(external_intel.fetch_idea_emails(), [])
         self.assertEqual(external_intel.last_scan,
-                         {"mailbox_errors": 1, "candidates": 0, "extraction_failures": 0})
+                         {"mailbox_errors": 1, "candidates": 0, "extraction_failures": 0, "skipped": 0})
         self.assertIn("mailbox scan failed for 1", external_intel.zero_ideas_reason())
 
 class TestExtractionParallelism(unittest.TestCase):
@@ -309,6 +321,9 @@ class TestExtractionParallelism(unittest.TestCase):
             msg.get.return_value = f"msg-{parallel}"
             msg.__getitem__.return_value = "sender"
             msg.is_multipart.return_value = False
+            msg.get_content_type.return_value = "text/plain"
+            msg.get_filename.return_value = None
+            msg.get_content_charset.return_value = None
             msg.get_payload.return_value = b"Stock alert: buy $AAPL now!"
             parse.return_value = msg
             external_intel.fetch_idea_emails()
@@ -405,9 +420,9 @@ class TestZeroIdeasLevel(unittest.TestCase):
 
     def test_every_extraction_failed_is_an_error_else_a_warning(self):
         cases = [
-            ({"mailbox_errors": 0, "candidates": 5, "extraction_failures": 5}, "error"),
-            ({"mailbox_errors": 0, "candidates": 5, "extraction_failures": 2}, "warning"),
-            ({"mailbox_errors": 0, "candidates": 0, "extraction_failures": 0}, "warning"),
+            ({"mailbox_errors": 0, "candidates": 5, "extraction_failures": 5, "skipped": 0}, "error"),
+            ({"mailbox_errors": 0, "candidates": 5, "extraction_failures": 2, "skipped": 0}, "warning"),
+            ({"mailbox_errors": 0, "candidates": 0, "extraction_failures": 0, "skipped": 0}, "warning"),
         ]
         for scan, want in cases:
             with self.subTest(scan=scan):

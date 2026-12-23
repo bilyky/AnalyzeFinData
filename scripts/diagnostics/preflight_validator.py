@@ -39,6 +39,24 @@ from aether_logger import get_logger as _get_logger
 _log = _get_logger("preflight")
 
 
+# Marks of a Chrome that Playwright launched: its pipe transport and our launch flag.
+# Not "--remote-debugging-port": that is the Chrome a person opens for the Chaikin CDP renewal
+# (scripts/monitoring/chaikin_reauth.py), and killing its browser process closes every window.
+_PLAYWRIGHT_CHROME_MARKS = ("--remote-debugging-pipe", "AutomationControlled")
+
+
+def _automation_chrome_pids(procs) -> list:
+    """Pure: PIDs from a Win32_Process snapshot (dicts with ProcessId, CommandLine) that are
+    Playwright-launched Chrome processes. A Chrome with a debug port and no Playwright mark is kept."""
+    pids = []
+    for proc in procs or []:
+        pid = proc.get("ProcessId")
+        cmdline = proc.get("CommandLine") or ""
+        if pid and any(m in cmdline for m in _PLAYWRIGHT_CHROME_MARKS):
+            pids.append(pid)
+    return pids
+
+
 def purge_browser_zombies():
     """Terminate orphaned node.exe, headless_shell.exe, or automated chrome.exe processes
     on Windows so a stale Playwright child can't hang the next browser launch on a pipe.
@@ -91,12 +109,9 @@ def purge_browser_zombies():
                 if not isinstance(data, list):
                     data = [data]
                 killed_count = 0
-                for proc in data:
-                    pid = proc.get("ProcessId")
-                    cmdline = proc.get("CommandLine") or ""
-                    if pid and any(x in cmdline for x in ["AutomationControlled", "remote-debugging-port", "remote-debugging-pipe"]):
-                        subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
-                        killed_count += 1
+                for pid in _automation_chrome_pids(data):
+                    subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
+                    killed_count += 1
                 if killed_count > 0:
                     _log.console(f"🧹 Purged {killed_count} automated background chrome.exe process(es).")
         except Exception as e:
