@@ -166,6 +166,9 @@ _last_request = [0.0]
 # the run and use cached copies only, instead of sending hundreds more blocked requests.
 _BLOCK_AFTER_403S = 3
 _consecutive_403 = [0]
+# How the last SEC request ended: "ok", "403", "404", "5xx", "timeout" or "error". Callers use it to tell a missing
+# document (404, final) from a temporary failure (block, server error, timeout) that should be retried later.
+_last_status = [None]
 _blocked = [False]
 # Cache files served past their lifetime because a refresh failed. scan() turns
 # these into a per-row label and one warning, so stale SEC data is never silent.
@@ -189,8 +192,8 @@ def _read_cache(cache_name: str):
         return None
 
 
-def _fetch(url: str):
-    """One SEC GET with retries on 5xx / timeouts. Returns parsed JSON or None.
+def _fetch(url: str, as_text: bool = False):
+    """One SEC GET with retries on 5xx / timeouts. Returns parsed JSON (or the text with as_text) or None.
     Counts consecutive 403s and trips _blocked so the run stops requesting."""
     for attempt in range(_RETRIES + 1):
         wait = _REQUEST_GAP_S - (time.time() - _last_request[0])
@@ -200,6 +203,7 @@ def _fetch(url: str):
             r = _http_get(url)
             _last_request[0] = time.time()
             if r.status_code == 403:
+                _last_status[0] = "403"
                 _consecutive_403[0] += 1
                 if _consecutive_403[0] >= _BLOCK_AFTER_403S and not _blocked[0]:
                     _blocked[0] = True
@@ -212,23 +216,34 @@ def _fetch(url: str):
                 return None
             _consecutive_403[0] = 0
             if r.status_code == 404:
+                _last_status[0] = "404"
                 return None
+            if r.status_code >= 500:
+                _last_status[0] = "5xx"
             if r.status_code >= 500 and attempt < _RETRIES:
                 _log.warning(f"EDGAR {r.status_code} for {url}; retrying.")
                 time.sleep(_RETRY_BACKOFF_S * (attempt + 1))
                 continue
             r.raise_for_status()
-            return r.json()
+            _last_status[0] = "ok"
+            return r.text if as_text else r.json()
         except requests.exceptions.Timeout as e:
             if attempt < _RETRIES:
                 time.sleep(_RETRY_BACKOFF_S * (attempt + 1))
                 continue
+            _last_status[0] = "timeout"
             _log.warning(f"EDGAR fetch timed out for {url}: {e}")
             return None
         except Exception as e:
+            _last_status[0] = "error"
             _log.warning(f"EDGAR fetch failed for {url}: {e}")
             return None
     return None
+
+
+def last_fetch_status() -> str | None:
+    """How the last SEC request ended ("ok", "403", "404", "5xx", "timeout", "error"), None before any request."""
+    return _last_status[0]
 
 
 def _get_json(url: str, cache_name: str, ttl_hours: float = _CACHE_TTL_HOURS):
@@ -260,6 +275,45 @@ def stale_served() -> frozenset:
 def sec_blocked() -> bool:
     """True once SEC has refused this run (repeated 403s): later calls use the cache only."""
     return _blocked[0]
+
+
+def _get_text(url: str, cache_name: str):
+    """A SEC document as text through the file cache. Filed documents never change, so a cached copy is
+    used whenever it exists. None when it can't be fetched (or SEC has blocked this run)."""
+    path = _cache_dir() / cache_name
+    if path.exists():
+        try:
+            return path.read_text(encoding="utf-8")
+        except OSError:
+            pass
+    text = None if _blocked[0] else _fetch(url, as_text=True)
+    if text is None:
+        return None
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return text
+
+
+def _accession_parts(cik: int, accession: str) -> tuple[int, str]:
+    acc = (accession or "").replace("-", "")
+    if not acc.isdigit() or len(acc) != 18:
+        raise ValueError(f"not an accession number: {accession!r}")
+    return int(cik), acc
+
+
+def filing_index(cik: int, accession: str):
+    """The file list of one filing (EDGAR's index.json for the accession)."""
+    cik, acc = _accession_parts(cik, accession)
+    return _get_json(f"https://www.sec.gov/Archives/edgar/data/{cik}/{acc}/index.json",
+                     f"fidx_{cik}_{acc}.json", ttl_hours=24 * 365)
+
+
+def filing_document(cik: int, accession: str, name: str):
+    """One document of a filing as text (e.g. the press-release exhibit of an earnings 8-K)."""
+    cik, acc = _accession_parts(cik, accession)
+    if not name or "/" in name or "\\" in name or name.startswith("."):
+        raise ValueError(f"not a document name: {name!r}")
+    return _get_text(f"https://www.sec.gov/Archives/edgar/data/{cik}/{acc}/{name}", f"fdoc_{cik}_{acc}_{name}")
 
 
 def ticker_cik_map() -> dict:

@@ -1,8 +1,11 @@
 """Harvest list (plan O2a): term on the sale date, losses by term, tax value, wash flags, ranking, live adapter.
 Placeholder data only."""
 import datetime
+import json
 import unittest
 from unittest import mock
+
+import requests
 
 from aether import harvest as hv
 
@@ -136,6 +139,68 @@ class TestLiveAdapter(unittest.TestCase):
         client.accounts.position_lots.return_value = []
         hv.live_rows(client, always=("WIN",))
         client.accounts.position_lots.assert_called_once_with("WIN", "k1")
+
+
+class TestMissingLots(unittest.TestCase):
+    """2026-12-08: one account's lots read came back 404 and stopped the whole harvest list."""
+
+    MS = int(datetime.datetime(2025, 1, 6, 12, tzinfo=datetime.timezone.utc).timestamp() * 1000)
+
+    def client(self, lots_by_symbol):
+        c = mock.MagicMock()
+        c.accounts.account_keys.return_value = {"1111": "k1", "2222": "k2"}
+        c.accounts.positions.return_value = [
+            {"symbol": "AAA", "account_last4": "1111", "mval": 50, "cost": 10, "qty": 10},
+            {"symbol": "BBB", "account_last4": "2222", "mval": 50, "cost": 10, "qty": 10},
+            {"symbol": "CCC", "account_last4": "1111", "mval": 50, "cost": 10, "qty": 10}]
+
+        def lots(sym, key):
+            v = lots_by_symbol[sym]
+            if isinstance(v, Exception):
+                raise v
+            return v
+        c.accounts.position_lots.side_effect = lots
+        return c
+
+    def lot(self):
+        return [{"acquiredDate": self.MS, "remainingQty": 10, "totalCost": 100.0, "marketValue": 50.0}]
+
+    @staticmethod
+    def http(code):
+        r = requests.Response()
+        r.status_code = code
+        return requests.HTTPError(f"{code} Client Error", response=r)
+
+    def test_a_404_skips_that_symbol_and_says_so(self):
+        skipped = []
+        rows = hv.live_rows(self.client({"AAA": self.lot(), "BBB": self.http(404), "CCC": self.lot()}), skipped=skipped)
+        self.assertEqual(sorted({r["symbol"] for r in rows}), ["AAA", "CCC"])
+        self.assertEqual(skipped, [("BBB", "2222", "HTTP 404")])
+
+    def test_an_empty_body_counts_as_no_lots(self):
+        skipped = []
+        rows = hv.live_rows(self.client({"AAA": ValueError("Expecting value"), "BBB": self.lot(), "CCC": self.lot()}),
+                            skipped=skipped)
+        self.assertEqual(sorted({r["symbol"] for r in rows}), ["BBB", "CCC"])
+        self.assertEqual(skipped, [("AAA", "1111", "ValueError")])
+
+    def test_other_http_errors_still_fail(self):
+        for code in (401, 429, 500):
+            with self.assertRaises(requests.HTTPError):
+                hv.live_rows(self.client({"AAA": self.lot(), "BBB": self.http(code), "CCC": self.lot()}))
+
+    def test_main_reports_the_lots_not_read(self):
+        c = self.client({"AAA": self.lot(), "BBB": self.http(404), "CCC": self.lot()})
+        out = []
+        with mock.patch.object(hv, "ETradeClient", return_value=c), mock.patch.object(hv, "_config", return_value={}), \
+                mock.patch.object(hv.sys.stdout, "write", side_effect=out.append):
+            hv.main([])
+            text = "".join(out)
+            self.assertIn("LOTS NOT READ", text)
+            self.assertIn("BBB ...2222 (HTTP 404)", text)
+            out.clear()
+            hv.main(["--json"])
+            self.assertEqual(json.loads("".join(out))["lots_not_read"], [{"symbol": "BBB", "account": "2222", "reason": "HTTP 404"}])
 
 
 if __name__ == "__main__":

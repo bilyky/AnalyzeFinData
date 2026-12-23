@@ -38,3 +38,85 @@ of these moves onto `COLUMNS` / `ResearchRow`:
   readers (reporting, S10);
 - `aether/options.py`'s header lookup. It already gets the run's snapshot; its own by-name
   lookup stays until S8.
+
+## Earnings press-release labels (R&D #98 Part B, PR #329)
+
+Nightly task `AETHER_Earnings8K` (`scripts/monitoring/earnings_8k_labels.py`) labels each SEC 8-K
+item 2.02 press release with the configured `cheap` AI tier: results, guidance, tone. Research data
+only; nothing in the trade run reads it.
+
+**Public API (`api.py`, 0.2.0):** `LabelReleases` (the use case), the frozen value objects
+`EarningsEvent`, `ReleaseLabel`, `LabelRecord`, `FetchResult`, `LabelAnswer`, the ports below,
+`PROMPT_VERSION`, `DEFAULT_MAX` and `exit_code(summary)`.
+
+- **`domain/earnings.py`** (pure): `pick_exhibit_ranked` (exhibit-99 name, else a press/release/
+  earnings name, else the largest other document), `html_to_text`, `parse_label`, the queue
+  `due` (recent reports newest first, then the 2021+ backfill oldest first; reports with transient
+  failures go last and drop out after `MAX_TRANSIENT`), `progress`, `transient_tries`,
+  `failure_status`, the fixed prompt `SYSTEM` and `PROMPT_VERSION`.
+- **`earnings_app.py`:** `LabelReleases.run(max_n, today=, refresh_history=)`: due -> fetch ->
+  label -> append. An SEC block or an AI skip writes nothing and ends the run. The prompt holds
+  only the release text (no ticker or date); each row records the provider, the model and the
+  pick rank.
+- **Ports (`ports.py`):** `FilingSource` (`blocked()`, `index()`, `document()`, each returning a
+  `FetchResult` with its status), `LabelStore` (`read()`, `append()`), `Labeller`
+  (`label(system, text) -> LabelAnswer`), `EarningsCalendar` (`refresh()`, `load()`, `status()`).
+- **Adapters:** `sec_edgar.SecEdgarFilings`, `labels_jsonl.JsonlLabelStore` (the one writer of
+  `Data/earnings_8k_labels.jsonl`), `ai_labeller.AiStepLabeller` (`ai_step`, cheap tier),
+  `earnings_calendar.EarningsHistoryCalendar`.
+- **Wiring:** `aether.bootstrap.research_earnings()`; it reads `ledgers.EARNINGS_8K_LABELS_FILE`
+  when called, so the test harness's redirect applies.
+
+**Follow-ups (not in #329):**
+- Move the EDGAR client out of `aether/ai_buildout.py` into `adapters/sec_edgar.py`, returning
+  `(data, status)` with no module globals; `ai_buildout` and its other consumers then import it.
+  Today the adapter reads the client's `last_fetch_status()` / `sec_blocked()` right after each
+  call and returns the status with the data, so the port has no side channel.
+- Move `aether/earnings_history.py` (the report dates, `Data/earnings_history.json`) into this
+  service behind `EarningsCalendar`.
+
+## Momentum top 10 in shadow (R&D #145)
+
+R&D #145 ran a monthly momentum top 10 through the live portfolio rules (2012 on) and it passed its
+pre-registered rule, but the top 5 stocks made 70% of the profit. So the list is recorded and scored,
+not traded. Research data only; nothing in the trade run reads it.
+
+**Public API (`api.py`, 0.3.0):** `MomentumShadow` (the use case), the frozen value objects
+`MomentumList` and `Pick`, `MOMENTUM_RULE`, and the ports `BarsSource` and `MomentumLog`.
+
+- **`domain/momentum.py`** (pure): `signal` (12-month return skipping the last month, and 60-day
+  volatility, on the last close), `last_complete_month_end`, `build_list` (bars after `as_of` are
+  never read) and `score` (each pick's return over 20 sessions minus SPY's, from today's bars).
+  The same rule as `scripts/backtesting/momentum_stops_study.py`; on 2026-11-30 both gave the same
+  10 names in the same order.
+- **`momentum_app.py`:** `MomentumShadow.record(today=)` appends one list per complete month. It
+  reads only SPY's dates when that month is already logged. `scorecard()` scores the whole log.
+- **Adapters:** `adapters/momentum_jsonl.py` (`JsonlMomentumLog`, the only writer of
+  `Data/momentum_shadow.jsonl`, `ledgers.MOMENTUM_SHADOW_FILE`) and `adapters/ohlcv_bars.py`
+  (`CachedBars`: split-adjusted closes through `risk_utils._load_ohlcv_bars`; transitional until
+  `market_data`'s `OhlcvService` serves split-adjusted bars).
+
+**Review rule (owner 2026-12-21, fixed before the first live list):** `domain.momentum.review`.
+One list a month swings widely, and confirming the edge from live lists alone would take about 36
+months, so the shadow's job is to catch a break. The bands are the backtest's own distribution of
+this score (178 lists, 2012-2026, the study's own years, so somewhat flattering):
+- **WAIT** under 6 scored lists;
+- **AMBER** when the last 6 lists average below -1.40 points (the backtest's 5th percentile);
+- **RED** when the last 12 average below -0.06 (5th percentile): the edge looks broken, so flag it on
+  the roadmap and stop considering it for money;
+- **GREEN** otherwise.
+`eligible_for_owner_review` needs 12 scored lists and a 12-list mean of at least +0.60 (10th
+percentile). Even then the owner decides, and any money goes in small and under the study's stops.
+
+**Wiring:** `aether.bootstrap.research_momentum()`. The daily Oracle run
+(`aether_oracle.momentum_shadow_section`) records the list and adds a one-line email note on the
+run that records it, with the review status. `python scripts/monitoring/momentum_shadow.py` prints the scorecard
+(`--record` records a missing month by hand).
+
+## Intel email filter (0.4.0)
+
+**Public API (`api.py`, 0.4.0):** `intel_verdict(sender, subject, body, allow_senders=None)`,
+`decode_subject`, `message_text`, `DEFAULT_ALLOW_SENDERS`. Pure rules in `domain/intel_filter.py`, no I/O.
+An allowed newsletter sender passes first; other mail is skipped on our own alert/notice subjects and
+passes only with 2+ different finance words. `external_intel.py` (the scan) calls it;
+`config.json` → `email_intel.allow_senders` replaces the default sender list.

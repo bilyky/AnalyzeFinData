@@ -103,6 +103,14 @@ class _EtradeScenarioBase(unittest.TestCase):
 
 
 class TestTokenLifecycle(_EtradeScenarioBase):
+    def setUp(self):
+        super().setUp()
+        # The ET-weekend rule (#338) skips the automated login on Sat/Sun by the real clock; these tests
+        # cover the weekday path, so pin the check (they failed every weekend, 2026-12-13).
+        p = mock.patch.object(etrade, "_et_is_weekend", return_value=False)
+        p.start()
+        self.addCleanup(p.stop)
+
     """A-series: token freshness / calendar boundaries."""
 
     def test_A1_fresh_same_day_token_returned_no_browser(self):
