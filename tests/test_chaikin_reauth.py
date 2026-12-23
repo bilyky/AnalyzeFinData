@@ -197,6 +197,46 @@ class TestCdpHiddenSession(unittest.TestCase):
             for p in ps:
                 p.stop()
 
+    def _launch_run(self, poll=None, probe="valid", poll_exc=None):
+        proc = mock.Mock(pid=4242)
+        proc.poll.return_value = None
+        alive = iter([False, True, True])
+        ps = self._patches()
+        for p in ps:
+            p.start()
+        try:
+            with mock.patch.object(cr, "_cdp_alive", side_effect=lambda *a, **k: next(alive, True)), \
+                 mock.patch.object(cr, "_launch_chrome", return_value=proc), \
+                 mock.patch.object(cr, "_poll_for_login", return_value=poll, side_effect=poll_exc), \
+                 mock.patch.object(cr.pg, "_load_session_from_file", return_value={}), \
+                 mock.patch.object(cr.pg, "_save_session_to_file"), \
+                 mock.patch.object(cr.pg, "_probe_session", return_value=probe), \
+                 mock.patch.object(cr, "_backup_session"), \
+                 mock.patch.object(cr, "_close_launched_chrome") as close:
+                try:
+                    rc = cr._run_cdp_reauth(self._args())
+                except RuntimeError:
+                    rc = "raised"
+            return rc, close, proc
+        finally:
+            for p in ps:
+                p.stop()
+
+    def test_invalid_token_closes_the_chrome_it_launched(self):
+        rc, close, proc = self._launch_run(poll={"jwttoken": "x"}, probe="expired")
+        self.assertEqual(rc, 4)
+        close.assert_called_once_with(proc)
+
+    def test_an_exception_still_closes_the_chrome_it_launched(self):
+        rc, close, proc = self._launch_run(poll_exc=RuntimeError("boom"))
+        self.assertEqual(rc, "raised")
+        close.assert_called_once_with(proc)
+
+    def test_success_leaves_the_window_open(self):
+        rc, close, _ = self._launch_run(poll={"jwttoken": "x"}, probe="valid")
+        self.assertEqual(rc, 0)
+        close.assert_not_called()
+
     def test_attached_chrome_is_never_closed(self):
         ps = self._patches(alive=True)
         for p in ps:

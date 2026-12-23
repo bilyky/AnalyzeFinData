@@ -363,28 +363,33 @@ def _run_cdp_reauth(args) -> int:
             _close_launched_chrome(launched)
             return 2
 
-    deadline = time.time() + args.login_timeout
-    _log.console("Waiting up to %ds for you to finish logging in...", args.login_timeout)
-    current = pg._load_session_from_file() or {}
-    session = _poll_for_login(endpoint, deadline, newer_than=_decode_exp(current.get("jwttoken") or ""))
-    if not session:
-        _log.error("No valid Chaikin session captured within %ds (login not completed / Turnstile "
-                   "not solved).", args.login_timeout)
-        _notify_manual_reauth("login not completed within the CDP capture window")
-        _close_launched_chrome(launched)
-        return 1
+    ok = False
+    try:
+        deadline = time.time() + args.login_timeout
+        _log.console("Waiting up to %ds for you to finish logging in...", args.login_timeout)
+        current = pg._load_session_from_file() or {}
+        session = _poll_for_login(endpoint, deadline, newer_than=_decode_exp(current.get("jwttoken") or ""))
+        if not session:
+            _log.error("No valid Chaikin session captured within %ds (login not completed / Turnstile "
+                       "not solved).", args.login_timeout)
+            _notify_manual_reauth("login not completed within the CDP capture window")
+            return 1
 
-    _backup_session()
-    pg._save_session_to_file(session)
-    probe = pg._probe_session(session)
-    new_exp = _decode_exp(session.get("jwttoken") or "")
-    if probe == "valid":
-        _log.console("Captured fresh Chaikin token (exp=%s UTC); probe=valid.",
-                     new_exp.isoformat() if new_exp else "unknown")
-        return 0
-    _log.error("Captured a token that did NOT probe valid (probe=%s).", probe)
-    _notify_manual_reauth(f"captured token did not probe valid (probe={probe})")
-    return 4
+        _backup_session()
+        pg._save_session_to_file(session)
+        probe = pg._probe_session(session)
+        new_exp = _decode_exp(session.get("jwttoken") or "")
+        if probe == "valid":
+            ok = True
+            _log.console("Captured fresh Chaikin token (exp=%s UTC); probe=valid.",
+                         new_exp.isoformat() if new_exp else "unknown")
+            return 0
+        _log.error("Captured a token that did NOT probe valid (probe=%s).", probe)
+        _notify_manual_reauth(f"captured token did not probe valid (probe={probe})")
+        return 4
+    finally:
+        if not ok:                       # every failure path, including an unexpected exception
+            _close_launched_chrome(launched)
 
 
 def main() -> int:
