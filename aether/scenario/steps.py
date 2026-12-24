@@ -264,7 +264,9 @@ def apply_preflight_gate(state, queued, today, force):
         game._log.warning("⚠️ [Pre-flight Gate] bypassed by --force: today's morning pre-flight FAILED; "
                           "this manual run may buy.")
         return queued
-    reason = "Today's morning pre-flight FAILED (see morning_pipeline.log); rerun by hand with --run --force"
+    failed = preflight_status.failures_on(today)
+    reason = ("Today's morning pre-flight FAILED" + (f" ({'; '.join(failed)})" if failed else " (see morning_pipeline.log)")
+              + "; rerun by hand with --run --force")
     state.setdefault(game.circuit_breaker.FREEZE_KEY, reason)
     dropped = [q["symbol"] for q in queued if q.get("type") == "BUY"]
     game._log.warning(f"🛑 [Pre-flight Gate] [SKIPPED] new buys and scale-ins this run: {reason}."
