@@ -260,7 +260,10 @@ class FileTokenStore(TokenStore):
         if tokens.get("env") != env or _from_another_host(tokens):
             return None
         if tokens.get("issued_date_et") != p._et_today():
-            p._log.info("Cached tokens are from a previous trading day — re-authenticating...")
+            # On an ET weekend nothing logs in (get_tokens), so this is expected, not news: DEBUG
+            # (PROD 2026-12-05/06: 123 of these lines over one weekend).
+            (p._log.debug if p._et_is_weekend() else p._log.info)(
+                "Cached tokens are from a previous trading day — re-authenticating...")
             return None
         age_min = max(0.0, p.time.time() - tokens.get("saved_at", 0)) / 60
         p._log.info(f"Cached tokens found ({age_min:.0f} min old, issued today ET).")
