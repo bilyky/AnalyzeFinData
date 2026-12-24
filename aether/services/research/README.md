@@ -130,3 +130,11 @@ percentile). Even then the owner decides, and any money goes in small and under 
 (`aether_oracle.momentum_shadow_section`) records the list and adds a one-line email note on the
 run that records it, with the review status. `python scripts/monitoring/momentum_shadow.py` prints the scorecard
 (`--record` records a missing month by hand).
+
+## Intel email filter (0.4.0)
+
+**Public API (`api.py`, 0.4.0):** `intel_verdict(sender, subject, body, allow_senders=None)`,
+`decode_subject`, `message_text`, `DEFAULT_ALLOW_SENDERS`. Pure rules in `domain/intel_filter.py`, no I/O.
+An allowed newsletter sender passes first; other mail is skipped on our own alert/notice subjects and
+passes only with 2+ different finance words. `external_intel.py` (the scan) calls it;
+`config.json` → `email_intel.allow_senders` replaces the default sender list.
