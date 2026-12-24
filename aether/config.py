@@ -157,6 +157,9 @@ class _Config:
 
         # ── Email Intelligence (multiple mailboxes configuration) ────────────
         email_intel = raw.get("email_intel") or {}
+        # Senders whose emails always go to the intel extraction; empty = the research service's
+        # default list (aether/services/research/domain/intel_filter.py).
+        self.intel_allow_senders = [str(s) for s in (email_intel.get("allow_senders") or []) if str(s).strip()]
         mailboxes_list = email_intel.get("mailboxes") or []
         self.mailboxes = []
         if not mailboxes_list:

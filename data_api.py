@@ -208,6 +208,8 @@ def verify_price_integrity(symbol: str, price: float, source: str) -> None:
         if stale_days > _PRICE_CACHE_MAX_STALE_DAYS:
             return  # cache is stale — not authoritative, skip check
         cache_close = float(ts[newest_date]["4. close"])
+        dates = sorted(ts.keys())
+        prev_close = float(ts[dates[-2]]["4. close"]) if len(dates) > 1 else 0.0
         cache_open = float(ts[newest_date].get("1. open", 0.0))
         cache_high = float(ts[newest_date].get("2. high", 0.0))
         cache_low = float(ts[newest_date].get("3. low", 0.0))
@@ -250,6 +252,13 @@ def verify_price_integrity(symbol: str, price: float, source: str) -> None:
 
     # ── 2. Compare Active Price (Source) and RapidAPI vs. Chaikin PowerGauge (PG) ──
     chaikin_close = _get_chaikin_price(sym)
+    if chaikin_close and prev_close > 0 and abs(chaikin_close - prev_close) <= max(0.05, prev_close * 0.002):
+        # Chaikin serves the previous session's close until it rolls over overnight (PROD 2026-12-04
+        # 17:10: ALGM latestClosePrice 33.57 = the 12-03 close, pgrDate 12-03; real close 30.66).
+        # That lag is not a discrepancy, so the Chaikin legs are skipped.
+        _log.debug(f"[PRICING] {sym}: Chaikin still shows the previous close ${chaikin_close:.2f}; "
+                   "skipping the Chaikin comparison.")
+        chaikin_close = None
     if chaikin_close is not None and chaikin_close > 0:
         # Check Active Price vs Chaikin
         diff_pg1 = abs(price - chaikin_close)
