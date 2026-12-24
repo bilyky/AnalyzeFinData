@@ -22,6 +22,7 @@
     "api_key": "your_rapidapi_key_here"
   },
   "email_intel": {
+    "allow_senders": ["TradeSmith", "Dividend Dispatch", "Geopolitiks", "Fidelity Viewpoints", "Chaikin PowerFeed"],
     "mailboxes": [
       {
         "email": "primary_newsletters@example.com",

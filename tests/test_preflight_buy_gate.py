@@ -68,11 +68,18 @@ class PreflightStatusFileTest(unittest.TestCase):
 class GateStageTest(unittest.TestCase):
     QUEUE = [{"type": "BUY", "symbol": "ATI", "reason": "x"}, {"type": "SELL", "symbol": "LUV", "reason": "y"}]
 
-    def _gate(self, failed, force, state=None):
+    def _gate(self, failed, force, state=None, failures=()):
         state = state if state is not None else {}
-        with mock.patch.object(preflight_status, "failed_on", return_value=failed):
+        with mock.patch.object(preflight_status, "failed_on", return_value=failed), \
+             mock.patch.object(preflight_status, "failures_on", return_value=list(failures)):
             out = steps.apply_preflight_gate(state, list(self.QUEUE), TODAY, force)
         return state, out
+
+    def test_the_freeze_reason_names_the_failed_checks(self):
+        state, _ = self._gate(True, False, failures=["E*TRADE Brokerage OAuth"])
+        self.assertIn("(E*TRADE Brokerage OAuth)", state[circuit_breaker.FREEZE_KEY])
+        state, _ = self._gate(True, False)
+        self.assertIn("see morning_pipeline.log", state[circuit_breaker.FREEZE_KEY])
 
     def test_failed_preflight_freezes_buys_and_drops_queued_buys(self):
         state, out = self._gate(True, False)
@@ -150,7 +157,7 @@ class PipelineRecordsVerdictTest(unittest.TestCase):
              mock.patch.object(ap, "DailyRunGuard"), \
              mock.patch.object(ap, "verify_data_freshness", return_value=(False, "stale")), \
              mock.patch.object(ap, "is_market_hours", return_value=False), \
-             mock.patch.object(ap, "run_preflight_diagnostics", return_value=passed), \
+             mock.patch.object(ap, "preflight_report", return_value=(passed, [] if passed else ["Gmail IMAP"])), \
              mock.patch.object(ap.notify, "send_email"), \
              mock.patch.object(ap, "log", side_effect=log), \
              mock.patch.object(ap.preflight_status, "record") as rec, \
