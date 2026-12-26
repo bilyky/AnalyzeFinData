@@ -248,6 +248,17 @@ def t2_pass(res: dict) -> bool:
             and res["vs_confirm"] is not None and res["vs_confirm"] > 0)
 
 
+def t1_pass(p_train: float, p_test: float) -> bool:
+    """T1 needs BOTH the TRAIN max-peak and the TEST re-check at p <= P_CUT."""
+    return p_train <= P_CUT and p_test <= P_CUT
+
+
+def train_down_lengths(days: list, piv: list) -> list:
+    """Lengths of completed down-swings whose HIGH is in TRAIN (the only data D* may see)."""
+    return [sw["lo"] - sw["hi"] for sw in down_swings(piv)
+            if sw["lo"] is not None and in_win(days[sw["hi"]], *TRAIN)]
+
+
 def decide(t1: bool, t2: bool) -> str:
     if t1 and t2:
         return "CYCLE_TIMES_DIP"
@@ -285,7 +296,7 @@ def main() -> int:
     te_per, te_pw = periodogram(te)
     obs_te = peak(te_per, te_pw, p_star)
     p_test = shuffle_p(te, obs_te, lambda y: peak(*periodogram(y), p_star))
-    t1 = p_train <= P_CUT and p_test <= P_CUT
+    t1 = t1_pass(p_train, p_test)
     top_tr = sorted(all_peaks(tr, g), key=lambda x: -(x[1] or 0))[:5]
     te_at = {round(p, 1): v for p, v in all_peaks(te, g)}
     say(f"T1 TRAIN max peak {obs:.3f} at P*={p_star:.1f} days, p={p_train:.3f}; TEST peak at P* {obs_te:.3f}, "
@@ -294,8 +305,7 @@ def main() -> int:
 
     # T2
     piv = zigzag(c, ZZ)
-    train_dn = [sw["lo"] - sw["hi"] for sw in down_swings(piv)
-                if sw["lo"] is not None and in_win(days[sw["hi"]], *TRAIN)]
+    train_dn = train_down_lengths(days, piv)
     d_star = int(sorted(train_dn)[len(train_dn) // 2])
     res = t2_run(days, c, piv, d_star)
     t2 = t2_pass(res)

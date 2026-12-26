@@ -17,6 +17,14 @@ class TestClassify(unittest.TestCase):
             self.assertEqual(instruments.classify(s), "leveraged_inverse", s)
             self.assertTrue(instruments.is_excluded(s))
 
+    def test_cache_gaps_found_2026_12_21(self):
+        # leveraged / volatility / crypto funds that sat in Data/Symbol_full but passed as "normal"
+        self.assertEqual(instruments.classify("DFEN"), "leveraged_inverse")
+        self.assertEqual(instruments.classify("VXX"), "leveraged_inverse")
+        self.assertEqual(instruments.classify("ETHT"), "crypto")
+        for s in ("DFEN", "VXX", "ETHT"):
+            self.assertTrue(instruments.is_excluded(s), s)
+
     def test_crypto(self):
         self.assertEqual(instruments.classify("BITO"), "crypto")
         self.assertTrue(instruments.is_excluded("BITI"))

@@ -489,13 +489,14 @@ def rubber_band_section() -> str:
             dates, _h, _l, closes = risk_utils._load_ohlcv_bars(sym)
             track = markers.score_shadow(logged, {sym: dict(zip(dates, closes, strict=True))}, rule=m.rule, h=m.horizon)
             t = (track.get(sym) or {}).get("fired") or {}
-            so_far = (f"shadow so far: {t['n']} day(s), next day {t['mean'] * 100:+.2f}% on average"
+            ahead = "next day" if m.horizon == 1 else f"next {m.horizon} sessions"
+            so_far = (f"shadow so far: {t['n']} day(s), {ahead} {t['mean'] * 100:+.2f}% on average"
                       if t.get("n") else "shadow so far: no scored days yet")
             rows.append(f"<li><b>{html.escape(sym)}</b> {html.escape(m.name.lower())} ({html.escape(day)}): "
                         f"{html.escape(m.describe)} Study: {html.escape(m.study.get(sym, ''))}; {so_far}.</li>")
         return ("<div style='font-size: 12px; color: #8b949e; padding: 8px 2px; border-top: 1px solid #30363d;'>"
                 "<b>Markers (shadow, no action):</b><ul style='margin: 4px 0;'>" + "".join(rows) +
-                "</ul>The studies traded at that close; a buy at today's open was not tested. Tracked here, and on the "
+                "</ul>Each study acted at that close; a buy at today's open was not tested. Tracked here, and on the "
                 "web UI (Research &rarr; Markers), before any money follows them.</div>")
     except Exception as e:
         _oracle_log.warning(f"[Markers] skipped: {e}")
