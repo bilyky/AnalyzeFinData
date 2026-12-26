@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from aether import patterns
+from aether.services.research.domain import index_signals
 
 HISTORY_DAYS = 504          # the table's recent window: about two years of sessions
 CHART_DAYS = 250            # the chart's window: about one year of sessions
@@ -45,6 +46,7 @@ class Marker:
     describe: str
     study: dict = field(default_factory=dict)   # {fund: the study's result, plain text}
     status: str = "shadow"
+    kind: str = "event"          # "event": a one-bar trigger; "state": holds for many bars (alerts only on the first)
 
 
 MARKERS = {
@@ -54,6 +56,20 @@ MARKERS = {
         describe="The 3rd red close in a row. In 1999-2026 the next day beat a normal day; holding 2 or 5 days did not.",
         study={"SPY": "+0.17% next day vs a normal day (t 2.6, n 361; fragile: 2015-2022 +0.06%)",
                "QQQ": "+0.38% next day vs a normal day (t 3.2, n 348; positive in all four eras)"}),
+    "rsi2": Marker(
+        id="rsi2", name="RSI(2) dip", rule="R&D #152 RSI(2)", funds=("SPY",), horizon=3,
+        detect=index_signals.connors_rsi2_entry, lookback=index_signals.RSI2_LOOKBACK,
+        describe="Connors' entry: the close is above its 200-day mean and RSI(2) is below 5. Connors sells at the first "
+                 "close above the 5-day mean (about 3 sessions on average); the record scores the next 3 sessions.",
+        study={"SPY": "S&P 500 since 2009: 82 trades, 80% winners, +0.62% per trade (mean hold 3.2 sessions) vs +0.13% "
+                      "for random trades of the same length (p 0.001); before 2009 weaker (+0.26% vs +0.18%)"}),
+    "below_golden_cross": Marker(
+        id="below_golden_cross", name="Below golden cross", rule="R&D #152 golden cross", funds=("SPY",), horizon=20,
+        detect=index_signals.below_golden_cross, lookback=index_signals.CROSS_LOOKBACK, kind="state",
+        describe="SPY's 50-day mean is below its 200-day mean (risk-off). The study stayed in cash while this held; "
+                 "the record compares the next 20 sessions on these days with the other days.",
+        study={"SPY": "S&P 500 1950 on: in cash while this held, worst drawdown -33.9% vs -56.8% buy-and-hold, Sharpe "
+                      "0.67 vs 0.58, CAGR 7.5% vs 8.2% (cash at 0%)"}),
 }
 
 
@@ -139,7 +155,8 @@ def score_shadow(entries: list, closes_by_symbol: dict, rule: str, h: int = 1) -
 
 
 def record_today(load_bars, signal_log: SignalLog) -> tuple:
-    """(shadow entries for every marker and fund on its last bar, [(marker, fund, date) that fired])."""
+    """(shadow entries for every marker and fund on its last bar, [(marker, fund, date) to alert on]).
+    Every bar is logged; a "state" marker alerts only on the bar it turns on, not on every bar it holds."""
     entries, fired = [], []
     for m in MARKERS.values():
         for sym in m.funds:
@@ -148,6 +165,6 @@ def record_today(load_bars, signal_log: SignalLog) -> tuple:
                 continue
             hit = bool(m.detect(closes))
             entries.append(signal_log.record(sym, dates[-1], closes[-1], patterns.red_close_streak(closes), hit, rule=m.rule))
-            if hit:
+            if hit and (m.kind != "state" or not m.detect(closes[:-1])):
                 fired.append((m, sym, dates[-1]))
     return entries, fired
