@@ -20,8 +20,8 @@ What it does:
     6. Optionally validates candidate patterns across a date range
     7. Writes Data/pattern_discovery_{DATE}.json for the agent skill to reason over
 
-Run weekly on Saturday, targeting a date ~3-4 weeks back so both the 10-day and
-60-day windows have fully settled OHLCV data.
+Run weekly on Saturday. A date ~3-4 weeks back settles the 10-day window only; the 60-day window
+needs a date ~13 weeks back (rd_pattern_discovery.py runs both: today - 25 and today - 95 days).
 """
 
 import argparse
@@ -773,7 +773,9 @@ def generate_report(replay_date: str, s10_result: dict, l60_result: dict,
     retro_report_text = ""
     try:
         retro_path = os.path.join(BASE_DIR, "retrospective_analyzer.py")
-        if os.path.exists(retro_path):
+        if "--no-retro" in sys.argv[1:]:
+            _log.info("Phase 7 skipped (--no-retro: the caller already ran the analyzer).")
+        elif os.path.exists(retro_path):
             _log.info("\nPhase 7: Running Failure DNA Retrospective Analyzer (report only)...")
             # Report only: the live rules change which buys the game rejects, so a scheduled run
             # proposes them (Data/failure_dna_rules_proposed.json) and a person sets them.
@@ -888,6 +890,7 @@ def main():
     parser.add_argument("--date",       required=True, help="Replay date YYYY-MM-DD")
     parser.add_argument("--top",        type=int, default=10, help="Top-N winners to analyze")
     parser.add_argument("--no-email",   action="store_true", help="don't send the R&D email (the caller reports)")
+    parser.add_argument("--no-retro",   action="store_true", help="skip Phase 7, the failure-DNA analyzer (the caller ran it)")
     parser.add_argument("--symbols",    help="Comma-separated symbol list (default: all cached)")
     parser.add_argument("--validate",   action="store_true", help="Validate candidates across date range")
     parser.add_argument("--date-range", default="2025-06-01:2026-02-28",
