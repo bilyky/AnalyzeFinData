@@ -769,7 +769,8 @@ class TestPersistentProfileModes(unittest.TestCase):
                  mock.patch("circuit_breaker.load_spy_history", return_value=mock_series), \
                  mock.patch("circuit_breaker.load_vxx_prev_close", return_value=100.0):
                 circuit_breaker.log_circuit_breaker_trigger_dna(
-                    "Single-Day Capitulation", state, prices={"SPY": 97.0, "VXX": 116.0}
+                    "Single-Day Capitulation", state, prices={"SPY": 97.0, "VXX": 116.0},
+                    ledger=game.ledger_service(),
                 )
             records = json.loads(tmp_dna.read_text(encoding="utf-8"))
 

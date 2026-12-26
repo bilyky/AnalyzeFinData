@@ -298,6 +298,7 @@ It replaces `get_live_prices` and the unused copy in `scenario/prices.py`.
 | F10 | Unify the SELL keys and the open-position shape | data shape | reviewed golden update | end |
 | F11 | Every recommender (Oracle, Autopilot setups, pick lists, game, pattern discovery) calls a named buy spec set; shared specs in one place (incl. `drop_risk`, PR #299) | **yes** | per set: a replay of past ideas, rejects and P&L | with S8; first specs in `aether/buy_specs.py` |
 | F12 | Oracle: the elite waiver only within 10% of the 52-week high (hold-back); below a falling 200-day flagged | **yes** (advice) | R&D #113 study + ATR-matched check | done in the F11-seed PR |
+| F13 | The circuit breaker's trigger writer read an unreadable trade ledger as empty and wrote the whole file (losing every closed-trade record) | no | red test | with S7 (the breaker writes through the ledger service) |
 | B9 | Game state follows `$AETHER_DATA_DIR`? It also moves the E*TRADE token | ops | check the PROD task's environment | user decision |
 
 ## Migration (strangler, small PRs; S = structural, golden (a) identical)
