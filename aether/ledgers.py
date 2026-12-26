@@ -18,6 +18,9 @@ RULE_SHADOW_FILE = _DATA / "rule_shadow.jsonl"         # buy rules in shadow (pl
 MARKER_SHADOW_FILE = _DATA / "marker_shadow.jsonl"      # markers live record -> aether/marker_log (one writer)
 BREAKER_LAST_RUN_FILE = _DATA / "breaker_last_run.json"   # the breaker's verdict of its last run -> reports
 EARNINGS_8K_LABELS_FILE = _DATA / "earnings_8k_labels.jsonl"   # AI labels of earnings press releases (research LabelStore adapter)
+ELLIOTT_CATALOG_LOG_FILE = _DATA / "elliott_catalog_log.jsonl"   # R&D #119 easy wave matches per run (research CatalogStore adapter)
+ELLIOTT_FIT_LOG_FILE = _DATA / "elliott_fit_log.jsonl"   # R&D #119 stocks where a fitted wave pattern predicts (research CatalogStore adapter)
+ELLIOTT_FORWARD_LOG_FILE = _DATA / "elliott_forward_log.jsonl"   # R&D #119 forward record of the confirmed cells' new setups
 MOMENTUM_SHADOW_FILE = _DATA / "momentum_shadow.jsonl"   # R&D #145 momentum top 10 in shadow (research MomentumLog adapter)
 
 
