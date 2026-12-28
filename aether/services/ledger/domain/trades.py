@@ -24,3 +24,11 @@ def closed_trade_record(symbol, cost, qty, sell_price, buy_dna, sell_date: str):
         "holding_days": holding_days,
         "buy_dna": buy_dna,
     }
+
+
+BREAKER_TRIGGER = "CIRCUIT_BREAKER_TRIGGER"
+
+
+def has_breaker_trigger(records, date: str) -> bool:
+    """True if the ledger already holds a circuit-breaker trigger for ``date`` (one per day)."""
+    return any(isinstance(r, dict) and r.get("type") == BREAKER_TRIGGER and r.get("date") == date for r in records)

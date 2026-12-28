@@ -23,6 +23,7 @@ class JsonTradeLedger:
     def append(self, record: dict) -> None:
         records = self.records()  # an unreadable file raises: nothing is written over it
         records.append(record)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
         with open(self.path, "w", encoding="utf-8") as f:
             json.dump(records, f, indent=4)
 
