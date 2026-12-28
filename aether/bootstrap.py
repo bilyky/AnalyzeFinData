@@ -14,7 +14,7 @@ from pathlib import Path
 
 from aether.core import DEFAULT_PORTFOLIO, Clock, EventBus, StorageError, SystemClock
 from aether.services.portfolio.adapters.json_repository import JsonPortfolioRepository, PortfolioFile
-from aether import ledgers
+from aether import ledgers, paths
 from aether.services.ledger.adapters.json_files import JsonFailureRules, JsonTradeLedger
 from aether.services.ledger.api import LedgerService
 from aether.services.market_data.adapters.etrade_clock import EtradeMarketClock
@@ -24,12 +24,17 @@ from aether.services.market_data.api import OhlcvService, PriceService, SessionS
 from aether.services.portfolio.adapters.json_queries import JsonPortfolioQueries
 from aether.services.research.adapters.ai_labeller import AiStepLabeller
 from aether.services.research.adapters.earnings_calendar import EarningsHistoryCalendar
+from aether.services.research.adapters.elliott_catalog_files import FileCatalogStore
 from aether.services.research.adapters.labels_jsonl import JsonlLabelStore
 from aether.services.research.adapters.momentum_jsonl import JsonlMomentumLog
 from aether.services.research.adapters.ohlcv_bars import CachedBars
+from aether.services.research.adapters.ohlcv_files import OhlcvFileBars
 from aether.services.research.adapters.openpyxl_source import OpenpyxlResearchSource
 from aether.services.research.adapters.sec_edgar import SecEdgarFilings
 from aether.services.research.api import LabelReleases, MomentumShadow
+from aether.services.research.elliott_app import ElliottCatalog
+from aether.services.research.elliott_fit_app import ElliottFit
+from aether.services.research.elliott_forward_app import ElliottForward
 from aether.services.portfolio.adapters.legacy_state import LegacyStateGateway
 from aether.services.portfolio.adapters.memory import InMemoryPortfolioQueries, InMemoryPortfolioRepository
 from aether.services.portfolio.api import (PortfolioQueries, PortfolioRepository, PortfolioService,
@@ -40,7 +45,7 @@ STARTING_CAPITAL = 10000.0
 
 __all__ = ["App", "LegacyStateGateway", "PortfolioFile", "bootstrap", "default_portfolio_files", "ledger_events", "ledger_service", "market_data_service", "market_ohlcv",
            "market_prices",
-           "research_earnings", "research_source",
+           "research_earnings", "research_elliott", "research_elliott_fit", "research_source",
            "portfolio_store_kind"]
 
 # The checkout's Data/ folder, where the game keeps its state today. This is the one place
@@ -108,6 +113,32 @@ def research_earnings(*, log=None) -> LabelReleases:
     test harness's redirect applies)."""
     return LabelReleases(SecEdgarFilings(), JsonlLabelStore(ledgers.EARNINGS_8K_LABELS_FILE), AiStepLabeller(),
                          EarningsHistoryCalendar(), log=log)
+
+
+def research_elliott(*, log=None) -> ElliottCatalog:
+    """The Elliott wave catalog (R&D #119 S1): split-adjusted closes from the OHLCV cache, snapshots in
+    Data/, the easy-match log named in ``aether.ledgers`` (read at call time, so the test redirect applies)."""
+    return ElliottCatalog(OhlcvFileBars(JsonOhlcvStore(paths.ohlcv_dir())), FileCatalogStore(paths.data_dir()), log=log)
+
+
+def research_elliott_fit(*, log=None) -> ElliottFit:
+    """The per-stock Elliott fit (R&D #119): split-adjusted OHLC from the cache, Data/elliott_fit_<day>.json
+    snapshots, the fit log named in ``aether.ledgers`` (read at call time)."""
+    return ElliottFit(OhlcvFileBars(JsonOhlcvStore(paths.ohlcv_dir())),
+                      FileCatalogStore(paths.data_dir(), name="elliott_fit", log_attr="ELLIOTT_FIT_LOG_FILE"), log=log)
+
+
+def research_elliott_forward(*, log=None) -> ElliottForward:
+    """The daily forward tracker for the confirmed Elliott fits (R&D #119): reads Data/elliott_fit_<day>.json,
+    keeps Data/elliott_forward_<registry day>.json, appends new and resolved setups to the forward log."""
+    bars = OhlcvFileBars(JsonOhlcvStore(paths.ohlcv_dir()))
+    return ElliottForward(bars, FileCatalogStore(paths.data_dir(), name="elliott_forward",
+                                                 log_attr="ELLIOTT_FORWARD_LOG_FILE"), log=log)
+
+
+def research_elliott_fit_store() -> FileCatalogStore:
+    """Read access to the fit snapshots (the forward tracker's registry)."""
+    return FileCatalogStore(paths.data_dir(), name="elliott_fit", log_attr="ELLIOTT_FIT_LOG_FILE")
 
 
 def research_momentum(*, log=None) -> MomentumShadow:

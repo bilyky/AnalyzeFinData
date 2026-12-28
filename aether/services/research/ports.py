@@ -47,6 +47,26 @@ class Labeller(Protocol):
     def label(self, system: str, text: str) -> LabelAnswer: ...
 
 
+class BarSource(Protocol):
+    """Daily closes per symbol, split-adjusted, placeholder bars dropped (R&D #119)."""
+
+    def symbols(self) -> list[str]: ...
+
+    def closes(self, symbol: str, as_of: str | None = None) -> tuple[list[str], list[float]]: ...
+
+    def ohlc(self, symbol: str, as_of: str | None = None) -> tuple[list, list, list, list]:
+        """(dates, highs, lows, closes), split-adjusted like `closes` (stage B pivots at highs/lows)."""
+        ...
+
+
+class CatalogStore(Protocol):
+    """The Elliott catalog: a dated snapshot plus an append-only log. The adapter is the only writer."""
+
+    def save(self, day: str, snapshot: dict) -> str: ...
+
+    def append_log(self, rows: list[dict]) -> None: ...
+
+
 class BarsSource(Protocol):
     """Split-adjusted daily closes for the momentum shadow's universe (today the OHLCV cache)."""
 
