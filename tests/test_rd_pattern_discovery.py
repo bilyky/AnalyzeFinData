@@ -17,6 +17,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts", "backtesting"))
+import pattern_discovery as pd  # noqa: E402
 import rd_pattern_discovery as rd
 from aether import ai_step, scheduled_tasks
 
@@ -190,6 +191,15 @@ class L60ReplayTest(_Run):
         self.assertIn("S10 (replay 2026-10-22): 1 missed", body)
         self.assertIn("L60 (replay 2026-08-13): not available (KeyError: factors)", body)
 
+    def test_the_skip_email_names_both_report_files(self):
+        skip = lambda name, system, user, **k: ai_step.StepResult(None, None, "down")
+        _, _, _, send = self._main(["--date", "2026-10-22"], self._compute_by_date(), skip)
+        body = send.call_args.args[1]
+        self.assertIn("S10 half is in Data/pattern_discovery_2026-10-22.json", body)
+        self.assertIn("L60 half is in Data/pattern_discovery_2026-08-13.json", body)
+        _, _, _, send = self._main(["--date", "2026-10-22"], self._compute_by_date(l60_rc=1), skip)
+        self.assertIn("(no L60 replay this run)", send.call_args.args[1])
+
     def test_no_l60_run_when_the_budget_is_spent(self):
         ok = lambda name, system, user, **k: ai_step.StepResult("FINDINGS", "groq", None)
         clock = iter([0.0, rd.TASK_BUDGET_S - 30, rd.TASK_BUDGET_S, rd.TASK_BUDGET_S, rd.TASK_BUDGET_S])
@@ -215,6 +225,27 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual((t["schedule"]["type"], t["schedule"].get("day")), ("weekly", "Saturday"))
         self.assertTrue((Path(__file__).resolve().parent.parent / t["script"]).exists())
         self.assertNotIn("AETHER_RD_Scientist", tasks)                      # still retired
+
+
+class GenerateReportRetroTest(unittest.TestCase):
+    """Review of #368: Phase 7 (the failure-DNA analyzer) is switched by a ``run_retro`` argument,
+    not by reading ``sys.argv`` inside generate_report, so an importing caller can set it."""
+
+    def _generate(self, **kw):
+        with tempfile.TemporaryDirectory() as td, \
+             mock.patch.object(pd, "OUT_DIR", Path(td)), \
+             mock.patch.object(pd.subprocess, "run") as run, \
+             mock.patch.object(pd.notify, "send_email"), \
+             mock.patch.object(sys, "argv", ["pattern_discovery.py"]):
+            empty = {"missed": [], "false_positives": [], "universe_avg": 0.0}
+            pd.generate_report("2026-10-22", empty, empty, [], [], [], [], [], 0, **kw)
+        return [c for c in run.call_args_list if "retrospective_analyzer.py" in str(c)]
+
+    def test_run_retro_false_skips_the_analyzer_without_argv(self):
+        self.assertEqual(self._generate(run_retro=False), [])
+
+    def test_default_runs_the_analyzer(self):
+        self.assertEqual(len(self._generate()), 1)
 
 
 if __name__ == "__main__":

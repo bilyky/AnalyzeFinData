@@ -671,7 +671,7 @@ def validation_row(v: dict) -> dict:
 def generate_report(replay_date: str, s10_result: dict, l60_result: dict,
                     candidates_s10: list, candidates_l60: list,
                     fp_guards_s10: list, fp_guards_l60: list,
-                    validated: list, universe_size: int) -> dict:
+                    validated: list, universe_size: int, run_retro: bool = True) -> dict:
     report = {
         "replay_date":        replay_date,
         "universe_size":      universe_size,
@@ -773,7 +773,7 @@ def generate_report(replay_date: str, s10_result: dict, l60_result: dict,
     retro_report_text = ""
     try:
         retro_path = os.path.join(BASE_DIR, "retrospective_analyzer.py")
-        if "--no-retro" in sys.argv[1:]:
+        if not run_retro:
             _log.info("Phase 7 skipped (--no-retro: the caller already ran the analyzer).")
         elif os.path.exists(retro_path):
             _log.info("\nPhase 7: Running Failure DNA Retrospective Analyzer (report only)...")
@@ -949,7 +949,7 @@ def main():
 
     _log.info("\nPhase 6: Generating report...")
     generate_report(replay_date, s10_result, l60_result, cands_s10, cands_l60,
-                    fp_guards_s10, fp_guards_l60, validated, len(scores))
+                    fp_guards_s10, fp_guards_l60, validated, len(scores), run_retro=not args.no_retro)
 
 
 if __name__ == "__main__":

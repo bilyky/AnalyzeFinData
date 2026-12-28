@@ -197,9 +197,18 @@ def main() -> int:
     else:
         sent = _send(f"AETHER R&D: pattern discovery {day} (AI analysis skipped)",
                      f"The computation finished; the AI analysis was skipped.\n\nReason: {result.skipped}\n\n"
-                     f"{_counts(report)}{rules}\n\nThe report is in Data/{report_path.name}. Run the "
+                     f"{_counts(report)}{rules}\n\n{_report_files(report_path, l60_day, l60_report)} Run the "
                      "pattern-discover skill by hand on it, or fix the 'ai' providers in config.json.")
     return 0 if sent else 1
+
+
+def _report_files(report_path, l60_day, l60_report) -> str:
+    """Where the report lives. The S10 file on disk keeps an empty L60 half; the real one is in the
+    L60 replay's own file (review of #368)."""
+    if l60_report is None:
+        return f"The report is in Data/{report_path.name} (no L60 replay this run)."
+    return (f"The S10 half is in Data/{report_path.name}; the L60 half is in "
+            f"Data/pattern_discovery_{l60_day}.json.")
 
 
 if __name__ == "__main__":
