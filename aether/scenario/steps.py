@@ -224,7 +224,7 @@ def price_and_settle(state, all_syms, symbols_to_check, today):
         raise RuntimeError("Critical Data Failure: Both E*TRADE and Google Finance fallback returned no prices. No live source of truth available!")
 
     # --- Systemic Crash Circuit Breaker Guard ---
-    game.circuit_breaker.enforce_circuit_breaker(state, prices)
+    game.circuit_breaker.enforce_circuit_breaker(state, prices, ledger=game.ledger_service(log=game._log))
 
     # --- Options Settlement Pass (R&D #26) ---
     # Settle any active weekly Covered Calls expiring today!

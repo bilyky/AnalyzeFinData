@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import unittest
+from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts", "utils"))
@@ -44,6 +45,18 @@ class TestMainCheckoutGuard(unittest.TestCase):
              mock.patch.object(sys, "stderr"):
             # Past the guard, the next check (dirty steps.py) stops it; still nothing mutated.
             self.assertEqual(mutate.main(), 2)
+
+
+class TestAnchorsMatch(unittest.TestCase):
+    """Every mutant's anchor occurs exactly once in steps.py. Review of #351: a call that gained an
+    argument left its mutant matching 0 times, and the tool reported ANCHOR instead of running it;
+    three older anchors had gone stale the same way."""
+
+    def test_every_anchor_occurs_once(self):
+        root = Path(__file__).resolve().parents[1]
+        text = (root / "aether" / "scenario" / "steps.py").read_text(encoding="utf-8")
+        stale = [(label, text.count(old)) for label, old, _new in mutate.MUTANTS if text.count(old) != 1]
+        self.assertEqual(stale, [])
 
 
 if __name__ == "__main__":

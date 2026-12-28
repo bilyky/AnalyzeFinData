@@ -171,5 +171,19 @@ class TestPackageReexports(unittest.TestCase):
                 self.assertIs(getattr(scenario_pkg, name), getattr(steps, name))
 
 
+class TestPyramidPeakTolerance(unittest.TestCase):
+    """A scale-in needs the price within 2% of its peak close. The mutation tool's "peak 98%->97%"
+    mutant had a stale anchor and never ran; once it ran it survived (found fixing #351's review)."""
+
+    def test_the_boundary_is_98_percent_of_the_peak(self):
+        self.assertEqual(steps.PYRAMID_PEAK_TOLERANCE, 0.98)
+        self.assertTrue(steps._near_peak(98.0, 100.0))
+        self.assertFalse(steps._near_peak(97.5, 100.0))     # inside 97% but outside 98%
+
+    def test_no_recorded_peak_is_never_near(self):
+        self.assertFalse(steps._near_peak(50.0, 0))
+        self.assertFalse(steps._near_peak(50.0, None))
+
+
 if __name__ == "__main__":
     unittest.main()

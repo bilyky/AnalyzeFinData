@@ -17,6 +17,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts", "backtesting"))
+import pattern_discovery as pd  # noqa: E402
 import rd_pattern_discovery as rd
 from aether import ai_step, scheduled_tasks
 
@@ -102,7 +103,7 @@ class RunnerTest(_Run):
         ok = lambda name, system, user, **k: ai_step.StepResult("FINDINGS TEXT", "groq", None)
         rc, sp, step, send = self._main(["--date", "2026-10-22"], self._fake_compute(), ok)
         self.assertEqual(rc, 0)
-        cmd = sp.call_args.args[0]
+        cmd = sp.call_args_list[0].args[0]                                # the S10 run comes first
         self.assertIn("pattern_discovery.py", " ".join(cmd))
         self.assertEqual(cmd[cmd.index("--date") + 1], "2026-10-22")
         self.assertIn('"AAA"', step.call_args.args[2])                     # the report goes to the AI
@@ -119,7 +120,7 @@ class RunnerTest(_Run):
         subject, body = send.call_args.args[0], send.call_args.args[1]
         self.assertIn("AI analysis skipped", subject)
         self.assertIn("HTTP 403", body)
-        self.assertIn("S10: 1 missed, 1 false positives", body)          # the computed counts still go out
+        self.assertIn("S10 (replay 2026-10-22): 1 missed, 1 false positives", body)   # the counts still go out
 
     def test_an_email_that_cannot_be_sent_exits_1_and_keeps_the_files(self):
         """The 11-17 smoke run: no email settings, so send_email raised and the job crashed."""
@@ -145,6 +146,77 @@ class RunnerTest(_Run):
         self.assertIn("boom", send.call_args.args[1])
 
 
+class L60ReplayTest(_Run):
+    """PROD review 11-18 item 6: a 25-day replay has no 60-day returns, so the L60 half was always empty."""
+
+    def _compute_by_date(self, l60_rc=0):
+        def run(cmd, **kw):
+            day = cmd[cmd.index("--date") + 1]
+            if day == "2026-08-13" and l60_rc:
+                return subprocess.CompletedProcess(cmd, l60_rc, stdout="", stderr="Traceback\nKeyError: factors")
+            rep = dict(_REPORT, replay_date=day)
+            if day == "2026-08-13":
+                rep["l60_analysis"] = {"missed": [{"symbol": "L60A"}, {"symbol": "L60B"}], "false_positives": [],
+                                       "universe_avg": 7.5}
+                rep["candidates_l60"] = [{"name": "FROM_THE_L60_RUN"}]
+            (self.out / f"pattern_discovery_{day}.json").write_text(json.dumps(rep), encoding="utf-8")
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        return run
+
+    def test_dates(self):
+        self.assertEqual(rd.l60_replay_date("2026-10-22"), "2026-08-13")
+        today = datetime.date(2026, 12, 22)
+        self.assertEqual(rd.l60_replay_date(rd.replay_date(today)), (today - datetime.timedelta(days=95)).isoformat())
+
+    def test_the_l60_half_comes_from_the_older_replay(self):
+        ok = lambda name, system, user, **k: ai_step.StepResult("FINDINGS", "groq", None)
+        rc, sp, step, send = self._main(["--date", "2026-10-22"], self._compute_by_date(), ok)
+        self.assertEqual(rc, 0)
+        s10_cmd, l60_cmd = (c.args[0] for c in sp.call_args_list)
+        self.assertEqual(l60_cmd[l60_cmd.index("--date") + 1], "2026-08-13")
+        self.assertIn("--no-retro", l60_cmd)                               # the analyzer runs once
+        self.assertNotIn("--no-retro", s10_cmd)
+        body = send.call_args.args[1]
+        self.assertIn("S10 (replay 2026-10-22): 1 missed", body)
+        self.assertIn("L60 (replay 2026-08-13): 2 missed, 0 false positives, universe avg 7.5", body)
+        user = step.call_args.args[2]
+        self.assertIn("FROM_THE_L60_RUN", user)
+        self.assertIn("L60 DATE = 2026-08-13", user)
+
+    def test_a_failed_l60_replay_still_sends_the_s10_half(self):
+        ok = lambda name, system, user, **k: ai_step.StepResult("FINDINGS", "groq", None)
+        rc, _, _, send = self._main(["--date", "2026-10-22"], self._compute_by_date(l60_rc=1), ok)
+        self.assertEqual(rc, 0)
+        body = send.call_args.args[1]
+        self.assertIn("S10 (replay 2026-10-22): 1 missed", body)
+        self.assertIn("L60 (replay 2026-08-13): not available (KeyError: factors)", body)
+
+    def test_the_skip_email_names_both_report_files(self):
+        skip = lambda name, system, user, **k: ai_step.StepResult(None, None, "down")
+        _, _, _, send = self._main(["--date", "2026-10-22"], self._compute_by_date(), skip)
+        body = send.call_args.args[1]
+        self.assertIn("S10 half is in Data/pattern_discovery_2026-10-22.json", body)
+        self.assertIn("L60 half is in Data/pattern_discovery_2026-08-13.json", body)
+        _, _, _, send = self._main(["--date", "2026-10-22"], self._compute_by_date(l60_rc=1), skip)
+        self.assertIn("(no L60 replay this run)", send.call_args.args[1])
+
+    def test_no_l60_run_when_the_budget_is_spent(self):
+        ok = lambda name, system, user, **k: ai_step.StepResult("FINDINGS", "groq", None)
+        clock = iter([0.0, rd.TASK_BUDGET_S - 30, rd.TASK_BUDGET_S, rd.TASK_BUDGET_S, rd.TASK_BUDGET_S])
+        with mock.patch.object(rd.time, "time", side_effect=lambda: next(clock, rd.TASK_BUDGET_S)):
+            rc, sp, _, send = self._main(["--date", "2026-10-22"], self._compute_by_date(), ok)
+        self.assertEqual(rc, 0)
+        self.assertEqual(sp.call_count, 1)
+        self.assertIn("not available (no time left", send.call_args.args[1])
+
+    def test_the_l60_run_gets_only_the_time_left(self):
+        ok = lambda name, system, user, **k: ai_step.StepResult("FINDINGS", "groq", None)
+        clock = iter([0.0, 600.0])
+        with mock.patch.object(rd.time, "time", side_effect=lambda: next(clock, 600.0)):
+            _, sp, _, _ = self._main(["--date", "2026-10-22"], self._compute_by_date(), ok)
+        self.assertAlmostEqual(sp.call_args_list[1].kwargs["timeout"], rd.TASK_BUDGET_S - 600)
+
+
 class ManifestTest(unittest.TestCase):
     def test_weekly_python_task_replaces_the_agent(self):
         tasks = {t["name"]: t for t in scheduled_tasks.tasks()}
@@ -153,6 +225,27 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual((t["schedule"]["type"], t["schedule"].get("day")), ("weekly", "Saturday"))
         self.assertTrue((Path(__file__).resolve().parent.parent / t["script"]).exists())
         self.assertNotIn("AETHER_RD_Scientist", tasks)                      # still retired
+
+
+class GenerateReportRetroTest(unittest.TestCase):
+    """Review of #368: Phase 7 (the failure-DNA analyzer) is switched by a ``run_retro`` argument,
+    not by reading ``sys.argv`` inside generate_report, so an importing caller can set it."""
+
+    def _generate(self, **kw):
+        with tempfile.TemporaryDirectory() as td, \
+             mock.patch.object(pd, "OUT_DIR", Path(td)), \
+             mock.patch.object(pd.subprocess, "run") as run, \
+             mock.patch.object(pd.notify, "send_email"), \
+             mock.patch.object(sys, "argv", ["pattern_discovery.py"]):
+            empty = {"missed": [], "false_positives": [], "universe_avg": 0.0}
+            pd.generate_report("2026-10-22", empty, empty, [], [], [], [], [], 0, **kw)
+        return [c for c in run.call_args_list if "retrospective_analyzer.py" in str(c)]
+
+    def test_run_retro_false_skips_the_analyzer_without_argv(self):
+        self.assertEqual(self._generate(run_retro=False), [])
+
+    def test_default_runs_the_analyzer(self):
+        self.assertEqual(len(self._generate()), 1)
 
 
 if __name__ == "__main__":
