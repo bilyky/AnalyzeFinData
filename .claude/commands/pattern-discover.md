@@ -6,8 +6,9 @@ patterns to improve the scoring model.
 
 Scheduled as AETHER_PatternDiscovery (`scripts/backtesting/rd_pattern_discovery.py`, Saturday 10:00): it runs
 Step 2 in Python and sends Step 3 onward from this file to our AI layer (config `ai`). By hand:
-run weekly on Saturday with a date ~3-4 weeks back so both 10-day (S10) and 60-day
-(L60) forward windows have fully settled OHLCV data.
+the S10 half replays today - 25 days (the 10-day window has settled) and the L60 half replays today - 95 days
+(60 sessions need about 13 weeks), so the job runs the computation twice. By hand, pick a date per horizon
+the same way.
 
 ---
 
@@ -18,7 +19,8 @@ Otherwise default to today minus 25 days (settled 10-day window).
 
 OHLCV constraint: a forward return needs the bars after the replay date. A 25-day-old date settles the
 10-day (S10) window but not the 60-day (L60) one: symbols without 60 sessions of later bars are left out
-of the L60 analysis, so treat L60 findings on a recent date as partial.
+of the L60 analysis, so treat L60 findings on a recent date as partial. In the weekly job the `l60_*` keys come
+from the separate today - 95 days replay (`L60 DATE` in the prompt); analyse them against that date.
 
 ---
 
