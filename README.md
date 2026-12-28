@@ -191,7 +191,7 @@ AnalyzeFinData/
 │   ├── backtesting/       # backtest.py, backtest_ratings.py, backtest_levels.py, verify_stops.py, …
 │   ├── diagnostics/       # capture_intc.py, debug_accounts.py, debug_pgr.py, …
 │   ├── discovery/         # find_best_stocks.py, get_top_br.py, discovery_scanner.py, …
-│   ├── sync/              # sync_data.py, sync_short_long.py
+│   ├── sync/              # sync_data.py, sync_short_long.py, prod_morning_pull.py
 │   └── utils/             # alpha_challenge.py, archive_manager.py, intraday_monitor.py, …
 │
 ├── tests/                 # 23 files, 296 tests — python -m unittest discover tests (subset shown)
@@ -334,6 +334,24 @@ DST = Path(r"D:\Develop\AnalyzeFinData\Data")
 ```
 
 Update both absolute paths to match your environment.
+
+### `scripts/sync/prod_morning_pull.py`
+
+Run on the dev machine while PROD is reachable over SSH, before a day off the home network. It reads
+PROD only (files are streamed out with `tar` over SSH) and:
+
+- copies PROD bar files newer than dev's into `Data/Symbol_full`, backing up each replaced file under
+  `Data/Backup/<timestamp>_prod_pull/`;
+- puts PROD's markers log, OceanView pack, game state, decision log and plan file in
+  `Data/prod_copy/<date>/` (never over dev's own files);
+- reports PROD's E*TRADE token date and Chaikin session expiry, and writes `Data/prod_pull_status.json`.
+
+It copies no tokens: dev ignores an E*TRADE token file saved on another machine. Settings: `--host`
+(SSH alias, default `prod6` or `$PROD_SSH_ALIAS`), `--repo` (PROD checkout, default `$PROD_REPO_DIR`),
+`--dry-run`, `--no-bars`.
+
+On Windows, `scripts\sync\prod_morning_pull.cmd` runs it with `venv_new` from any folder; double-clicked, it
+waits for a key at the end so the result stays on screen. Arguments pass through (`prod_morning_pull.cmd --dry-run`).
 
 ---
 

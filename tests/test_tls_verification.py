@@ -105,6 +105,15 @@ class TestTlsFailureIsNotADeadToken(unittest.TestCase):
     failure isn't a dead token: no automated login. A plain network error keeps today's path, and
     a person (allow_browser=True) may still log in."""
 
+    def setUp(self):
+        from unittest import mock
+        from aether import etrade
+        # The ET-weekend rule (#338) skips the automated login on Sat/Sun by the real clock; these tests
+        # cover the weekday path, so pin the check (they failed every weekend, 2026-12-13).
+        p = mock.patch.object(etrade, "_et_is_weekend", return_value=False)
+        p.start()
+        self.addCleanup(p.stop)
+
     def _run(self, exc, allow_browser=False, only_url=None, saved_at=0):
         import json
         import tempfile

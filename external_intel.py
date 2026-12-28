@@ -12,14 +12,13 @@ from concurrent.futures import TimeoutError as FuturesTimeout
 from pathlib import Path
 from config import CFG
 from aether_logger import get_logger as _get_logger
+from aether.services.research import api as research_api
 
 _log = _get_logger("external_intel")
 
 # --- CONFIGURATION ---
 BASE_DIR = Path(__file__).resolve().parent
 
-# Keywords that signal a stock-oriented email
-STOCK_KEYWORDS = ["BUY", "SELL", "STOCK", "TICKER", "NEWSLETTER", "PICK", "ALPHA", "PORTFOLIO", "EARNINGS"]
 
 def get_ai_reasoning(symbol, industry, pgr, s10, l60):
     """Advisory risk audit via the configured AI provider (see ai_client): one skeptical sentence.
@@ -56,7 +55,7 @@ def get_existing_symbols():
         return set()
 
 # What the last fetch_idea_emails() call saw, so a caller can say why it got 0 ideas.
-last_scan = {"mailbox_errors": 0, "candidates": 0, "extraction_failures": 0}
+last_scan = {"mailbox_errors": 0, "candidates": 0, "extraction_failures": 0, "skipped": 0}
 
 # Common English words that are also valid stock tickers.
 # We ignore these unless they are explicitly prefixed with a '$' (e.g., $ALL vs. 'all').
@@ -203,7 +202,7 @@ def fetch_idea_emails():
         "[Gmail]/Trash",
     ]
 
-    last_scan.update(mailbox_errors=0, candidates=0, extraction_failures=0)
+    last_scan.update(mailbox_errors=0, candidates=0, extraction_failures=0, skipped=0)
     ideas = []
     processed_msg_ids = set()
     max_intel = _max_intel_emails()
@@ -276,24 +275,15 @@ def fetch_idea_emails():
                                 ideas.extend(cache[msg_id])
                                 continue
 
-                        subject = str(msg["subject"] or "")
-
-                        body = ""
-                        if msg.is_multipart():
-                            for part in msg.walk():
-                                if part.get_content_type() == "text/plain":
-                                    body = part.get_payload(decode=True).decode(errors="ignore")
-                                    break
-                        else:
-                            body = msg.get_payload(decode=True).decode(errors="ignore")
-
-                        content_to_check = (subject + " " + body).upper()
-                        if not (any(k in content_to_check for k in STOCK_KEYWORDS) or "$" in content_to_check):
-                            continue
-
-                        # Skip automated system alerts, invoices, and personal notices to preserve our AI budget
-                        lower_subj = subject.lower()
-                        if any(ph in lower_subj for ph in ["aether", "health alert", "validation failed", "portfolio summary", "invoice", "receipt", "milestone", "shopper", "transaction"]):
+                        subject = research_api.decode_subject(msg["subject"])
+                        body = research_api.message_text(msg)
+                        # Marketing filter (research service): a known finance sender, or 2+ finance
+                        # words. Shop promos passed the old "$ or keyword substring" check.
+                        passes, why = research_api.intel_verdict(
+                            str(msg["from"] or ""), subject, body, getattr(CFG, "intel_allow_senders", None))
+                        if not passes:
+                            last_scan["skipped"] += 1
+                            _log.debug(f"Intel skip ({why}): {subject[:80]}")
                             continue
 
                         candidates.append({
@@ -434,6 +424,8 @@ def zero_ideas_reason() -> str:
     if not s["candidates"]:
         if s["mailbox_errors"]:
             return f"the mailbox scan failed for {s['mailbox_errors']} mailbox(es)"
+        if s.get("skipped"):
+            return f"no finance emails in the last 24h ({s['skipped']} skipped as marketing or non-finance)"
         return "no matching emails in the last 24h"
     if s["extraction_failures"] >= s["candidates"]:
         return f"{s['candidates']} email(s) were read, but every AI extraction failed"

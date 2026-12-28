@@ -6,7 +6,7 @@
   "statuses": ["todo", "in_progress", "in_review", "done", "blocked", "decision"],
   "services": [
     {"id": "market_data", "title": "Market data", "owns": "prices (E*TRADE, Google, OHLCV cache), OHLCV bars, freshness and heal, calendar and session", "status": "done", "step": "S5"},
-    {"id": "research", "title": "Research", "owns": "screener workbook as ResearchRow (one column map), regime inputs; market markers (registry, history, live record: move in from aether/markers.py + aether/marker_log.py, PR #341); earnings press-release labels (LabelReleases, PR #329; follow-ups: the EDGAR client out of ai_buildout into adapters/sec_edgar.py, aether/earnings_history.py into the service)", "status": "in_progress", "step": "S6"},
+    {"id": "research", "title": "Research", "owns": "screener workbook as ResearchRow (one column map), regime inputs; market markers (registry, history, live record: move in from aether/markers.py + aether/marker_log.py, PR #341); momentum top 10 in shadow (MomentumShadow, R&D #145); earnings press-release labels (LabelReleases, PR #329; follow-ups: the EDGAR client out of ai_buildout into adapters/sec_edgar.py, aether/earnings_history.py into the service)", "status": "in_progress", "step": "S6"},
     {"id": "portfolio", "title": "Portfolio", "owns": "Portfolio aggregate, registry of portfolios, repository (JSON, PostgreSQL opt-in), read model", "status": "done", "step": "S4"},
     {"id": "trading", "title": "Trading", "owns": "daily run per portfolio: exits, entries, sizing, circuit breaker, covered calls", "status": "todo", "step": "S8"},
     {"id": "reporting", "title": "Reporting", "owns": "daily summary, morning report, excel performance log, email", "status": "todo", "step": "S10"},

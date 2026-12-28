@@ -1,0 +1,14 @@
+# Study-only libraries for R&D backtests (scripts/backtesting/, run-study skill).
+# Not needed by the trading path: PROD runs without them, and nothing under aether/ or a root
+# script imports them. Install on a dev machine with:
+#   venv_new\Scripts\python.exe -m pip install --only-binary :all: -r requirements-research.txt
+# requirements-ci.txt pins the same versions so study tests also run in CI.
+scipy==1.18.1          # distributions and tests
+statsmodels==0.15.0    # HAC / Newey-West regressions, Benjamini-Hochberg (multipletests)
+scikit-learn==1.10.0   # walk-forward splits, linear baselines, calibration curves
+lightgbm==4.7.0        # gradient-boosted classifier and ranker (R&D #69)
+arch==9.0.0            # Hansen SPA / White reality check: is the best of many strategies luck?
+ruptures==1.0.6        # change-point detection: when did a stock's behaviour change?
+river==0.27.0          # online learning and drift detection (ADWIN): is a signal still working now?
+shap==0.54.1           # explain a tree model's picks, per stock and per date
+# statsmodels and arch pull in wrapt 2.6.0.dev1 (a pre-release) on Python 3.14 / Windows.

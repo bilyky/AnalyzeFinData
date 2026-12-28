@@ -34,6 +34,13 @@ watchdog gate reads, is only written by the scheduled build):
 python -c "from aether.oceanview_context import build_oceanview_context as b; import json; p=b(live=False); print(json.dumps({'meta': p['meta'], 'data_health': p['state']['data_health'], 'portfolio': p['state']['portfolio']}, indent=1, default=str))"
 ```
 
+**Fresh data first.** Dev's own price refresh and broker reads can lag. When PROD is reachable over SSH
+(the `prod6` alias), run `python scripts/sync/prod_morning_pull.py` before the checks: it brings PROD's bars
+into `Data/Symbol_full` and puts PROD's pack, markers log and plan in `Data/prod_copy/<today>/`. Off the home
+network, use what that morning pull left and read its time from `Data/prod_pull_status.json`. If dev's pack is
+older than `Data/prod_copy/<today>/oceanview_context_status.json`, cite PROD's `broker_as_of` instead and say so.
+Live E*TRADE reads from dev still need a token of dev's own or the shared store; the pull copies none.
+
 Let the verdict (`meta.health`) decide what you may say:
 
 | health | meaning | what you may do |
