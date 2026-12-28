@@ -55,7 +55,7 @@ if __name__ == "__main__":
 class TestMarketHoursPipelineDowngrade(unittest.TestCase):
 
     @mock.patch("autonomous_pipeline.is_market_hours")
-    @mock.patch("autonomous_pipeline.run_preflight_diagnostics")
+    @mock.patch("autonomous_pipeline.preflight_report")
     @mock.patch("autonomous_pipeline.verify_data_freshness")
     @mock.patch("autonomous_pipeline.validate_sheets")
     @mock.patch("autonomous_pipeline.get_top_5_picks")
@@ -78,5 +78,5 @@ class TestMarketHoursPipelineDowngrade(unittest.TestCase):
             
             ap.main()
             
-            # Since report_only was set, run_preflight_diagnostics must NOT have been called!
+            # Since report_only was set, preflight_report must NOT have been called!
             mock_pre.assert_not_called()

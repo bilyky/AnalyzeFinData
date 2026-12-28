@@ -59,7 +59,8 @@ Lead with the **CALL** (TRIM / HOLD / WAIT) and its reasons, then:
 ## Step 3: RETRO, then record the lesson
 
 1. Read the RETRO line: was the last call good (TRIM: did the symbol lag the replacement
-   since? HOLD/WAIT: did it keep up?), and the running hit rate.
+   since? HOLD/WAIT: did it keep up?), and the running hit rate. It counts one call per price bar: a day whose bar matches the last
+   recorded call (a stale cache) is not recorded again, so one outcome is never scored twice.
 2. Write **one sentence** on what we learned: about the pattern, never blame. For example,
    "the drop was sector-wide (z −0.4), so holding was right", or "a TRIM on a −6% day would
    have sold the low". Save it:
