@@ -29,7 +29,7 @@ MODULES = ["tests.test_scenario_steps", "tests.test_scenario_assemble", "tests.t
            "tests.test_scenario_queued", "tests.test_scenario_exits",
            "tests.test_scenario_sell_exec", "tests.test_scenario_buy_screen", "tests.test_scenario_rotation",
            "tests.test_scenario_deploy", "tests.test_scenario_finalize", "tests.test_scenario_workbook_gate",
-           "tests.test_breaker_freezes_buys"]
+           "tests.test_breaker_freezes_buys", "tests.test_pyramid_excluded"]
 
 # (label, exact text in steps.py, replacement). Each anchor must occur exactly once.
 MUTANTS = [
@@ -215,6 +215,8 @@ MUTANTS += [  # deploy_capital (BUY execution / queue, pyramiding, covered calls
      'else -2.0\n            if not frozen and cash_ratio > game.CFG.system_pyramiding_cash_ratio:'),
     ("dep: same-day guard off", 'sold earlier today; no scale-in.")\n                        continue',
      'sold earlier today; no scale-in.")\n                        pass'),
+    ("dep: excluded-fund guard off", 'excluded instrument; no scale-in.")\n                        continue',
+     'excluded instrument; no scale-in.")\n                        pass'),
     ("dep: stop-below-cost guard off", "is below cost ${pos['cost']:.2f}; no scale-in.\")\n                        continue",
      "is below cost ${pos['cost']:.2f}; no scale-in.\")\n                        pass"),
     ("dep: loss cap off", 'if risk_cap_usd is not None and cash_to_deploy > risk_cap_usd:',

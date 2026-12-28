@@ -6,8 +6,9 @@ from the long swing-low support/resistance method, because a long-biased framewo
 underperforms on those (the level backtest showed SQQQ/BITO/BITI etc. at the bottom).
 They are NOT stripped of risk levels — they still get an ATR-based stop/target, and
 holdings stay protected. Exclusion only:
-  1. skips them as new BUY candidates, and
-  2. routes their stop/target to the ATR method instead of the long swing-low.
+  1. skips them as new BUY candidates,
+  2. skips them in the pyramiding pass (no scale-in to a held one; owner 2026-12-28), and
+  3. routes their stop/target to the ATR method instead of the long swing-low.
 
 This is a stopgap until a proper mean-reversion / volatility-band / inverse-aware
 algorithm is built for these instruments (see the Aug-8 session in plans/roadmap.md).
