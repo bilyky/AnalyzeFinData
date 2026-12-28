@@ -1,5 +1,6 @@
 """Markers (aether/markers.py): the registry, the history recomputed from bars, the per-fund view, the daily record,
 and the web API reader."""
+import random
 import unittest
 from unittest import mock
 
@@ -54,7 +55,8 @@ class TestView(unittest.TestCase):
             loads.append(sym)
             return DATES, CLOSES, CLOSES, CLOSES
         out = markers.view(load, marker_log)
-        self.assertEqual(loads, ["SPY", "QQQ"])
+        self.assertEqual(loads, ["SPY", "QQQ", "SPY", "SPY"])      # rubber band (SPY, QQQ), RSI(2), golden cross
+        self.assertEqual([m["id"] for m in out["markers"]], ["rubber_band", "rsi2", "below_golden_cross"])
         f = out["markers"][0]["funds"]
         self.assertEqual([x["fund"] for x in f], ["SPY", "QQQ"])
         self.assertIn("+0.38%", f[1]["study"])
@@ -63,8 +65,52 @@ class TestView(unittest.TestCase):
         data = {"SPY": (DATES[:5], CLOSES[:5]), "QQQ": (DATES, CLOSES)}
         entries, fired = markers.record_today(lambda s: (data[s][0], [], [], data[s][1]), marker_log)
         self.assertEqual([(e["symbol"], e["fired"], e["rule"]) for e in entries],
-                         [("SPY", True, "R&D #138"), ("QQQ", False, "R&D #138")])
+                         [("SPY", True, "R&D #138"), ("QQQ", False, "R&D #138"),
+                          ("SPY", False, "R&D #152 RSI(2)"), ("SPY", False, "R&D #152 golden cross")])
         self.assertEqual([(m.id, s, d) for m, s, d in fired], [("rubber_band", "SPY", "2030-01-05")])
+
+
+class TestIndexMarkers(unittest.TestCase):
+    """R&D #152's RSI(2) and golden-cross markers (owner 2026-12-26)."""
+
+    def test_registry_entries(self):
+        r, g = markers.MARKERS["rsi2"], markers.MARKERS["below_golden_cross"]
+        self.assertEqual((r.funds, r.horizon, r.kind), (("SPY",), 3, "event"))
+        self.assertEqual((g.funds, g.horizon, g.kind), (("SPY",), 20, "state"))
+        self.assertEqual(set(r.study) | set(g.study), {"SPY"})
+
+    def test_state_marker_alerts_only_on_the_first_bar(self):
+        n = 260
+        down = [300.0 - i for i in range(n)]                   # 50-day below 200-day on every late bar
+        dates = [f"d{i:03d}" for i in range(n)]
+        _e, fired = markers.record_today(lambda s: (dates, [], [], down), marker_log)
+        self.assertNotIn("below_golden_cross", [m.id for m, _s, _d in fired])
+        rising = [100.0 + i for i in range(n - 1)]             # 50-day above 200-day ...
+        crash = rising + [-5000.0]                              # ... until one bar drags the 50-day below
+        g = markers.MARKERS["below_golden_cross"]
+        self.assertFalse(g.detect(rising))
+        self.assertTrue(g.detect(crash))
+        _e, fired = markers.record_today(lambda s: (dates, [], [], crash), marker_log)
+        self.assertIn("below_golden_cross", [m.id for m, _s, _d in fired])
+
+    def test_event_marker_alerts_on_consecutive_bars(self):
+        c = [100.0 + 0.5 * i for i in range(220)]
+        c += [c[-1] - 4, c[-1] - 12, c[-1] - 18]           # RSI(2) stays below 5 on the last two bars
+        r = markers.MARKERS["rsi2"]
+        self.assertTrue(r.detect(c[:-1]) and r.detect(c))
+        dates = [f"d{i:03d}" for i in range(len(c))]
+        _e, fired = markers.record_today(lambda s: (dates, [], [], c), marker_log)
+        self.assertIn("rsi2", [m.id for m, _s, _d in fired])
+
+    def test_lookback_is_enough_for_both(self):
+        rng = random.Random(7)
+        c = [100.0]
+        for _ in range(600):
+            c.append(c[-1] * (1 + rng.gauss(0.0004, 0.012)))
+        for mid in ("rsi2", "below_golden_cross"):
+            m = markers.MARKERS[mid]
+            for i in range(m.lookback, len(c)):
+                self.assertEqual(m.detect(c[:i + 1]), m.detect(c[i - m.lookback + 1:i + 1]), (mid, i))
 
 
 class TestApi(unittest.TestCase):

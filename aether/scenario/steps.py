@@ -1144,6 +1144,11 @@ def deploy_capital(state, prices, rules, ws, top_buys, available_slots, min_cash
                            for t in state["history"]):
                         game._log.info(f"🛡️ [Pyramiding Pass] {sym}: sold earlier today; no scale-in.")
                         continue
+                    # Excluded funds (leveraged / inverse / crypto, aether/instruments.py) get no new long exposure:
+                    # the same long scoring that keeps them out of new buys would decide the add (owner 2026-12-28).
+                    if game.instruments.is_excluded(sym):
+                        game._log.info(f"🛡️ [Pyramiding Pass] {sym}: excluded instrument; no scale-in.")
+                        continue
                     # R&D #31 adds only to protected positions: the stop is at or above cost.
                     stop_loss = pos.get("stop_loss") or 0.0
                     if stop_loss < pos["cost"]:
