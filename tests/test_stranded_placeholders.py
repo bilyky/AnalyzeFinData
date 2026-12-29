@@ -177,6 +177,11 @@ class TestWriterSkipsWeekends(_OhlcvDir):
     def test_weekend_is_not_appended(self):
         self.assertNotIn("2026-09-27", self._append("2026-09-27"))   # Sunday
 
+    def test_holiday_is_not_appended(self):
+        # PROD review 2026-12-28: a Christmas bar was written into 538 files.
+        self.assertNotIn("2026-12-25", self._append("2026-12-25"))   # Friday, NYSE closed
+        self.assertNotIn("2026-11-26", self._append("2026-11-26"))   # Thanksgiving
+
     def test_weekday_still_appended(self):
         self.assertTrue(self._append("2026-09-28")["2026-09-28"].get("provisional"))  # Monday
 
