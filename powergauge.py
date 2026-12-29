@@ -1622,10 +1622,7 @@ def _append_ohlcv_entry(symbol: str, date_str: str, power_g: "PowerGauge", ohlcv
     if date_str in ts:
         return  # already have an entry for this date
     if not is_session(datetime.date.fromisoformat(date_str)):
-        # Not a session (a weekend or an NYSE holiday): the API never returns it, so the bar could
-        # never be repaired. PROD 2026-12-28: the Christmas run wrote a flat bar into 538 files,
-        # and the nightly repair spent its whole budget on them.
-        return
+        return  # weekend or NYSE holiday: the API never returns it, so it could never be repaired
 
     path = os.path.join(OHLCV_DIR, f"{symbol}_daily.json")
     if not os.path.exists(path):

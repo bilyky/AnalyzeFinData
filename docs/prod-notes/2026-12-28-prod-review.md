@@ -10,12 +10,14 @@ PROD runs main at 79440d5 (pulled 2026-12-28 15:19 PT, backup `Data\Backup\20261
   The 12-25 run wrote a flat, zero-volume `provisional` bar into **538 of 617** bar files. Effects:
   - the nightly repair pass logged "540 need repair, budget 400 this run, 140 deferred" on 12-26 and 12-27,
     spending its whole API budget on bars the API never returns;
-  - 55 "Flat placeholder detected" pricing warnings for every game position (12-26 .. 12-28).
+  - 55 "Flat placeholder detected" pricing warnings, 5 for each of 11 game positions (12-26 .. 12-28).
   - ATR, stops and the momentum shadow were not affected: `risk_utils._load_ohlcv_bars` drops
     placeholder bars (`real_dates`).
-  The writer now skips any non-session day (`aether.market_calendar.is_session`). The bars already
-  written clear themselves: the repair pass drops a placeholder once the API response spans its date,
-  so from the 12-28 evening run, about 400 a night.
+  The writer now skips any non-session day (`aether.market_calendar.is_session`), and so does the
+  prune script, renamed `scripts/sync/prune_weekend_placeholders.py` ->
+  `scripts/sync/prune_non_session_placeholders.py` (one calendar for both). The bars already written
+  should also clear on their own: the repair pass drops a placeholder once a fetch spans its date,
+  about 400 files a night from the 12-28 evening run. Not checked yet (PROD was unreachable on 12-29).
 
 ## Already fixed and deployed (no action)
 
@@ -62,7 +64,11 @@ PROD runs main at 79440d5 (pulled 2026-12-28 15:19 PT, backup `Data\Backup\20261
 2. Pull main after the evening jobs (after 18:45 PT) or before 05:00. No config change, no task
    re-register.
 3. Restart the dashboard (owner item 1).
-4. Check: the next holiday (2027-01-01) adds no bar dated 01-01; the repair line falls from "540 need
+4. Optional, owner OK: clear the 12-25 bars now instead of waiting for the repair pass. Dry run
+   `python scripts\sync\prune_non_session_placeholders.py`, then `--apply` (it backs up every file it
+   changes to `Data\Backup\<ts>_non_session_placeholders\Symbol_full\`). Run it outside the 05:30 and
+   17:00 jobs.
+5. Check: the next holiday (2027-01-01) adds no bar dated 01-01; the repair line falls from "540 need
    repair" to near zero within two evenings.
 
 ## Next review starts here
