@@ -54,7 +54,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 import console_safe  # noqa: E402
 import position_watch as pw  # noqa: E402
-from aether import market_calendar, markers, patterns  # noqa: E402
+from aether import market_calendar, markers, notify, patterns  # noqa: E402
 from aether import risk_utils  # noqa: E402
 
 INDEX_FUNDS = {"SPY", "RSP"}
@@ -278,6 +278,60 @@ def ride_symbols(plan: dict) -> set:
     return {f for mid in ride.get("markers", ["rubber_band"]) for f in getattr(markers.MARKERS.get(mid), "funds", ())}
 
 
+# Shadow markers the morning alert reports on SPY (owner 2026-12-28): information only, they never buy.
+WATCH_MARKERS = ("reclaim_200", "double_bottom_w")
+NOTHING = "Nothing to do today."
+
+
+def watch_markers(bars: dict) -> list:
+    """Names of the watch markers that fire on the latest bar of each fund they watch."""
+    out = []
+    for mid in WATCH_MARKERS:
+        m = markers.MARKERS.get(mid)
+        if m is None:
+            continue
+        for sym in m.funds:
+            b = bars.get(sym)
+            if b and b.get("c") and m.detect(b["c"][-m.lookback:]):
+                out.append(f"{m.name} ({sym})")
+    return out
+
+
+def alert_text(plan: dict, r: dict, fired_markers: list) -> tuple | None:
+    """(subject, body) when the morning check has something to say, else None."""
+    acts = [a for a in r["actions"] if a != NOTHING]
+    if not acts and not fired_markers and not r["doubts"]:
+        return None
+    lines = [f"{plan.get('name', 'plan')}: bars to {r['last_bar']}", ""]
+    lines += [f"- {a}" for a in acts] or ["- no buy or sell action"]
+    if fired_markers:
+        lines += ["", "Markers that fired (shadow, information only):"] + [f"- {x}" for x in fired_markers]
+    if r["doubts"]:
+        lines += ["", "Doubts (check before acting):"] + [f"- {d}" for d in r["doubts"]]
+    lines += ["", "Notes:"] + [f"- {n}" for n in r["notes"]]
+    head = acts[0] if acts else (f"marker: {fired_markers[0]}" if fired_markers else "doubt in the data")
+    return f"AETHER plan alert {r['last_bar']}: {head[:80]}", "\n".join(lines)
+
+
+def send_alert(plan: dict, r: dict, bars: dict, state_path: str, send=None) -> str:
+    """Email the morning alert once per price bar. Returns 'sent', 'quiet' or 'already sent'."""
+    msg = alert_text(plan, r, watch_markers(bars))
+    if msg is None:
+        return "quiet"
+    try:
+        with open(state_path, encoding="utf-8") as f:
+            if json.load(f).get("last_bar") == r["last_bar"]:
+                return "already sent"
+    except (OSError, ValueError):
+        pass
+    (send or notify.send_email)(msg[0], msg[1])
+    tmp = state_path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"last_bar": r["last_bar"], "subject": msg[0]}, f)
+    os.replace(tmp, state_path)
+    return "sent"
+
+
 def check(plan: dict, today: datetime.date, bars: dict) -> dict:
     """bars: {symbol: position-watch bars or None} for SPY, RSP and every filled symbol."""
     rules = plan.get("rules", {})
@@ -391,15 +445,20 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
     ap.add_argument("--plan", default=os.path.join(pw.watch_dir(), "invest_plan.json"))
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--alert", action="store_true",
+                    help="email the actions, doubts and watch markers once per price bar (scheduled morning run)")
     a = ap.parse_args(argv)
     plan = load_plan(a.plan)
     syms = {"SPY", "RSP"} | {f["symbol"] for f in plan.get("fills", [])}
     syms |= ride_symbols(plan)      # the funds a paused ride's markers watch (QQQ for the rubber band)
+    syms |= {f for mid in WATCH_MARKERS for f in getattr(markers.MARKERS.get(mid), "funds", ())}
     bars = {s: pw.load_bars(s) for s in syms}
     if not bars.get("SPY"):
         _out("no SPY bars: refresh the price cache first")
         return 1
     r = check(plan, datetime.date.today(), bars)
+    if a.alert:
+        _out(f"alert: {send_alert(plan, r, bars, os.path.join(pw.watch_dir(), 'invest_plan_alert.json'))}")
     if a.json:
         _out(json.dumps(r, indent=1, default=str))
         return 0

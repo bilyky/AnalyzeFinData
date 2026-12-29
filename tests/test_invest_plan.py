@@ -359,5 +359,50 @@ class TestRideDropTriggers(unittest.TestCase):
 
 
 
+class TestMorningAlert(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        self.dir = tempfile.mkdtemp()
+        self.state = os.path.join(self.dir, "alert.json")
+        self.sent = []
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def _r(self, actions, doubts=(), last_bar="2030-03-05"):
+        return {"actions": list(actions), "doubts": list(doubts), "notes": ["a note"], "last_bar": last_bar}
+
+    def _send(self, r, bars=None):
+        return ip.send_alert({"name": "test plan"}, r, bars or {"SPY": FLAT}, self.state,
+                             send=lambda subj, body: self.sent.append((subj, body)))
+
+    def test_quiet_when_nothing_to_do(self):
+        self.assertEqual(self._send(self._r([ip.NOTHING])), "quiet")
+        self.assertEqual(self.sent, [])
+        self.assertFalse(os.path.exists(self.state))
+
+    def test_an_action_is_sent_once_per_bar(self):
+        r = self._r(["RIDE: drop trigger on 2030-03-05 - buy ONE step"])
+        self.assertEqual(self._send(r), "sent")
+        self.assertEqual(self._send(r), "already sent")
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("RIDE: drop trigger", self.sent[0][0])
+        self.assertIn("a note", self.sent[0][1])
+        self.assertEqual(self._send(self._r(r["actions"], last_bar="2030-03-06")), "sent")
+        self.assertEqual(len(self.sent), 2)
+
+    def test_a_doubt_alone_is_sent(self):
+        self.assertEqual(self._send(self._r([ip.NOTHING], doubts=["SPY bars are stale"])), "sent")
+        self.assertIn("SPY bars are stale", self.sent[0][1])
+        self.assertNotIn(ip.NOTHING, self.sent[0][1])
+
+    def test_a_firing_watch_marker_is_sent(self):
+        c = [100.0] * 250 + [99.0] * 10 + [101.0]          # back above the 200-day after 10 closes at or below
+        self.assertEqual(self._send(self._r([ip.NOTHING]), bars={"SPY": _bars(c)}), "sent")
+        self.assertIn("Back above 200-day (SPY)", self.sent[0][1])
+        self.assertEqual(ip.watch_markers({"SPY": FLAT}), [])
+
+
 if __name__ == "__main__":
     unittest.main()
