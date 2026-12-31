@@ -8,16 +8,16 @@ PROD runs main at 79440d5 (pulled 2026-12-28 15:19 PT, backup `Data\Backup\20261
 
 - **Holiday placeholder bars.** `powergauge._append_ohlcv_entry` skipped weekends but not NYSE holidays.
   The 12-25 run wrote a flat, zero-volume `provisional` bar into **538 of 617** bar files. Effects:
-  - the nightly repair pass logged "540 need repair, budget 400 this run, 140 deferred" on 12-26 and 12-27,
-    spending its whole API budget on bars the API never returns;
   - 55 "Flat placeholder detected" pricing warnings, 5 for each of 11 game positions (12-26 .. 12-28).
+  - Not a repair backlog (corrected 12-31): "~540 need repair, budget 400" is the normal weekday queue
+    since November (every symbol gets a close-only bar each evening; Saturday clears the rest).
   - ATR, stops and the momentum shadow were not affected: `risk_utils._load_ohlcv_bars` drops
     placeholder bars (`real_dates`).
   The writer now skips any non-session day (`aether.market_calendar.is_session`), and so does the
   prune script, renamed `scripts/sync/prune_weekend_placeholders.py` ->
   `scripts/sync/prune_non_session_placeholders.py` (one calendar for both). The bars already written
-  should also clear on their own: the repair pass drops a placeholder once a fetch spans its date,
-  about 400 files a night from the 12-28 evening run. Not checked yet (PROD was unreachable on 12-29).
+  cleared on their own: on 12-31 no PROD bar file has a 12-25 bar (the repair pass drops a placeholder
+  once a fetch spans its date).
 
 ## Already fixed and deployed (no action)
 
@@ -28,9 +28,7 @@ PROD runs main at 79440d5 (pulled 2026-12-28 15:19 PT, backup `Data\Backup\20261
 
 ## Needs the owner
 
-1. **Restart the dashboard.** Its two `server.py` processes date from 12-21 19:13, so it runs neither
-   #345 (3-way price alarm) nor #372 (the #152 shadow markers in `aether/markers.py`). Start
-   `server.py restart` outside an SSH session (WMI `Win32_Process.Create` or the local console).
+1. **Restart the dashboard.** Done 12-29 14:10 (processes 15872, 47288), after the 79440d5 pull.
 2. **Short_Long sheet:** one symbol is listed twice (a warning on every monitor run), and three symbols
    get no Chaikin data. Details are in the owner's local review notes; clean the sheet or ignore.
 3. **Groq rate limits:** 150 "returned 429; retrying" and 40 Groq fallbacks 12-24 .. 12-28, in the 05:31
@@ -64,15 +62,9 @@ PROD runs main at 79440d5 (pulled 2026-12-28 15:19 PT, backup `Data\Backup\20261
 2. Pull main after the evening jobs (after 18:45 PT) or before 05:00. No config change, no task
    re-register.
 3. Restart the dashboard (owner item 1).
-4. Optional, owner OK: clear the 12-25 bars now instead of waiting for the repair pass. Dry run
-   `python scripts\sync\prune_non_session_placeholders.py`, then `--apply` (it backs up every file it
-   changes to `Data\Backup\<ts>_non_session_placeholders\Symbol_full\`). Run it outside the 05:30 and
-   17:00 jobs.
-5. Check: the next holiday (2027-01-01) adds no bar dated 01-01; the repair line falls from "540 need
-   repair" to near zero within two evenings.
+4. Check: the next holiday (2027-01-01) adds no bar dated 01-01 (no prune needed; the 12-25 bars are
+   already gone).
 
 ## Next review starts here
 
-- Repair backlog gone (no "need repair" in the hundreds).
-- Dashboard process newer than 12-28.
-- Momentum shadow: first score (due after the 12-29 bar).
+- Continued in `2026-12-31-prod-review.md`.
