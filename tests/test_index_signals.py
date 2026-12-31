@@ -65,5 +65,70 @@ class TestGoldenCross(unittest.TestCase):
         self.assertFalse(ix.below_golden_cross([5.0] * 200))
 
 
+def _line(a, b, n):
+    """n closes stepping from a toward b, ending on b."""
+    return [a + (b - a) * (k + 1) / n for k in range(n)]
+
+
+def _w(prior=110.0, low1=100.0, peak=106.0, low2=100.5, last=107.0, rebound=105.0):
+    """A W: a prior high, a first low, a middle peak, a second low, then the last close."""
+    return ([prior] * 140 + [low1] + _line(low1, peak, 20) + _line(peak, low2, 20) + _line(low2, rebound, 10)
+            + [last])
+
+
+class TestReclaim200(unittest.TestCase):
+    def _c(self, last=101.0, run=None):
+        run = run or [99.0] * ix.RECLAIM_BELOW_N
+        return [100.0] * 250 + run + [last]
+
+    def test_first_close_above_after_ten_below(self):
+        self.assertTrue(ix.reclaim_200(self._c()))
+
+    def test_not_when_one_of_the_ten_was_above(self):
+        run = [99.0] * ix.RECLAIM_BELOW_N
+        run[4] = 101.0
+        self.assertFalse(ix.reclaim_200(self._c(run=run)))
+
+    def test_ten_sessions_are_checked_not_nine(self):
+        run = [99.0] * ix.RECLAIM_BELOW_N
+        run[0] = 101.0                      # the oldest of the ten
+        self.assertFalse(ix.reclaim_200(self._c(run=run)))
+
+    def test_not_when_today_is_not_above(self):
+        self.assertFalse(ix.reclaim_200(self._c(last=99.0)))
+        self.assertFalse(ix.reclaim_200([100.0] * 261))   # equal to the mean is not above
+
+    def test_needs_the_lookback(self):
+        c = self._c()
+        self.assertFalse(ix.reclaim_200(c[-(ix.RECLAIM_LOOKBACK - 1):]))
+        self.assertTrue(ix.reclaim_200(c[-ix.RECLAIM_LOOKBACK:]))
+
+
+class TestDoubleBottomW(unittest.TestCase):
+    def test_breakout_over_the_middle_peak(self):
+        self.assertTrue(ix.double_bottom_w(_w()))
+
+    def test_not_before_the_breakout(self):
+        self.assertFalse(ix.double_bottom_w(_w(last=105.5)))
+
+    def test_lows_must_match_within_2_percent(self):
+        self.assertFalse(ix.double_bottom_w(_w(low2=97.0)))
+        self.assertTrue(ix.double_bottom_w(_w(low2=101.9)))
+
+    def test_needs_a_real_middle_peak(self):
+        self.assertFalse(ix.double_bottom_w(_w(peak=104.0, rebound=103.5, last=104.2)))   # 104 < 1.04 x 100.5
+        self.assertTrue(ix.double_bottom_w(_w(peak=104.6, rebound=103.5, last=104.8)))
+
+    def test_needs_a_drop_before_the_first_low(self):
+        self.assertFalse(ix.double_bottom_w(_w(prior=106.0)))
+
+    def test_fires_once_not_on_later_highs(self):
+        c = _w() + [108.0]
+        self.assertFalse(ix.double_bottom_w(c))
+
+    def test_needs_the_lookback(self):
+        self.assertFalse(ix.double_bottom_w(_w()[-(ix.W_LOOKBACK - 1):]))
+
+
 if __name__ == "__main__":
     unittest.main()
