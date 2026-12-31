@@ -329,6 +329,10 @@ def create_app():
     async def markers():
         return data_api.read_markers()
 
+    @app.get("/api/momentum-paper")
+    async def momentum_paper():
+        return data_api.read_momentum_paper()
+
     @app.get("/api/ai_buildout")
     async def ai_buildout(theme: str = Query("ai_buildout")):
         return data_api.read_ai_buildout(theme)

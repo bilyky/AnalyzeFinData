@@ -99,7 +99,7 @@ R&D #145 ran a monthly momentum top 10 through the live portfolio rules (2012 on
 pre-registered rule, but the top 5 stocks made 70% of the profit. So the list is recorded and scored,
 not traded. Research data only; nothing in the trade run reads it.
 
-**Public API (`api.py`, 0.3.0):** `MomentumShadow` (the use case), the frozen value objects
+**Public API (`api.py`, 0.3.0; 0.5.0 adds `MomentumPaper`, `PaperReplay` and `PaperLog`):** `MomentumShadow` (the use case), the frozen value objects
 `MomentumList` and `Pick`, `MOMENTUM_RULE`, and the ports `BarsSource` and `MomentumLog`.
 
 - **`domain/momentum.py`** (pure): `signal` (12-month return skipping the last month, and 60-day
@@ -130,6 +130,32 @@ percentile). Even then the owner decides, and any money goes in small and under 
 (`aether_oracle.momentum_shadow_section`) records the list and adds a one-line email note on the
 run that records it, with the review status. `python scripts/monitoring/momentum_shadow.py` prints the scorecard
 (`--record` records a missing month by hand).
+
+## Momentum top 10 as a paper portfolio (0.5.0)
+
+Owner 2026-12-31: "yes, set up momentum top 10 as a second paper portfolio". The same list, run as a
+$10,000 paper book from the AI game's first day (`START` 2026-06-17, `INITIAL` 10,000), so the two
+compare on the same days. Research data only; nothing in the trade run reads it.
+
+- **`domain/momentum_paper.py`** (pure): `snapshot_rows` (one row per replayed day not yet logged;
+  the open book only on the last day; rows before the first recording are `backfill`), `summary`
+  (return, drawdown, trades, vs SPY from the first open and vs the game's equity when given) and
+  `max_drawdown`.
+- **`momentum_paper_app.py`:** `MomentumPaper.record(today=)` and `report(game_equity=)`.
+- **Ports:** `PaperReplay` (the rules replayed from a start date) and `PaperLog`.
+- **Adapters:** `adapters/momentum_replay.py` (`StudyReplay`) runs #145's own code,
+  `momentum_stops_study` for the lists, regime stand-in and panel and `portfolio_backtest.simulate`
+  for the book, so the paper rules can't drift from the tested ones. It is the only module under
+  `aether/` that reaches into `scripts/backtesting`, and it loads those modules on the first `run`.
+  `adapters/momentum_paper_jsonl.py` (`JsonlPaperLog`) is the only writer of
+  `Data/momentum_paper.jsonl` (`ledgers.MOMENTUM_PAPER_FILE`), append-only.
+
+**Wiring:** `aether.bootstrap.research_momentum_paper()`. Task `AETHER_MomentumPaper` (19:15) runs
+`scripts/monitoring/momentum_paper.py --record`; without `--record` it prints the report, with the
+game's equity read through `bootstrap().portfolio_queries` (the research service never reads the
+game's file). The dashboard's **Research → Paper vs Game** reads `MomentumPaper.view()` through
+`data_api.read_momentum_paper` (`/api/momentum-paper`): the log alone, no replay; each row carries SPY as
+dollars and, on the night it was written, the game's equity reading (the game keeps no daily equity history).
 
 ## Intel email filter (0.4.0)
 

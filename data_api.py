@@ -36,6 +36,7 @@ from workbook_read import (
 )
 import powergauge as _pg
 from aether.bootstrap import bootstrap as _bootstrap
+from aether.bootstrap import research_momentum_paper as _momentum_paper
 from aether.core import DEFAULT_PORTFOLIO as _GAME_PORTFOLIO, StorageError as _StorageError
 
 _log = logging.getLogger("aether.data_api")
@@ -476,6 +477,19 @@ def read_markers() -> dict:
         except Exception as e:
             return {"markers": [], "error": str(e)}
     return _cached("markers", 60.0, _load)
+
+
+def read_momentum_paper() -> dict:
+    """Momentum top 10 paper portfolio vs the AI game vs SPY (R&D #145): the research service's view of its own daily
+    log (no replay), plus the game's equity now through the portfolio queries. Read-only; cached 60s."""
+    def _load():
+        try:
+            game = _game_view()
+            now = float(game.equity) if game is not None and game.equity is not None else None
+            return _momentum_paper().view(game_now=now, game_as_of=date.today().isoformat() if now is not None else None)
+        except Exception as e:
+            return {"status": "error", "points": [], "error": str(e)}
+    return _cached("momentum_paper", 60.0, _load)
 
 
 # ── Research sheet (full screener output) ──────────────────────────────────────

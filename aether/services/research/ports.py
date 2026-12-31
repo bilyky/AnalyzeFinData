@@ -81,3 +81,19 @@ class MomentumLog(Protocol):
     def read(self) -> list[MomentumList]: ...
 
     def append(self, entry: MomentumList) -> None: ...
+
+
+class PaperReplay(Protocol):
+    """R&D #145's rules replayed from ``start`` with ``initial`` cash over today's bars (the study's simulator).
+    Returns {"curve": [(day, equity, invested)], "trades": [...], "positions": {sym: {...}}, "spy": (dates, opens,
+    closes)}."""
+
+    def run(self, start: str, initial: float) -> dict: ...
+
+
+class PaperLog(Protocol):
+    """The momentum paper portfolio's daily rows, oldest first. The adapter is the file's only writer."""
+
+    def read(self) -> list[dict]: ...
+
+    def append(self, rows: list[dict]) -> None: ...

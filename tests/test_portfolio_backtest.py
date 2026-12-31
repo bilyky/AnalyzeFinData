@@ -66,6 +66,19 @@ class TestSimulate(unittest.TestCase):
         self.assertEqual(r["curve"][0][2], 0.0)
         self.assertAlmostEqual(r["curve"][1][2], 0.15 * 10_000.0)   # BALANCED 15% cap
 
+    def test_returns_the_open_book(self):
+        # Bought at day-1 open 12 with ATR 1 x 2.5 (BALANCED) -> stop 9.5; marked at the last close 13.
+        bars = {"A": _bars([10, 12, 12, 13], closes=[11, 12, 12, 13]), "SPY": _bars([100] * 4)}
+        panel = {"A": {DAYS[0]: [6.0, 0.0]}}
+        r = pb.simulate(panel, bars, DAYS[:4], risk_rules=True, cost_bps=0.0, initial=10_000.0)
+        self.assertEqual(sorted(r["positions"]), r["open_positions"])
+        p = r["positions"]["A"]
+        self.assertEqual((p["entry"], p["entry_date"], p["stop"], p["last"]), (12, DAYS[1], 9.5, 13))
+        self.assertAlmostEqual(p["qty"], 1500.0 / 12)
+        stopped = pb.simulate(panel, {"A": _bars([10, 12, 9, 9], lows=[10, 12, 8.0, 8.0]), "SPY": _bars([100] * 4)},
+                              DAYS[:4], risk_rules=True, cost_bps=0.0)
+        self.assertEqual(stopped["positions"], {})
+
     def test_below_threshold_never_buys(self):
         bars = {"A": _bars([10] * 4), "SPY": _bars([100] * 4)}
         panel = {"A": {d: [4.9, 0.0] for d in DAYS[:4]}}            # BALANCED needs >= 5.0
