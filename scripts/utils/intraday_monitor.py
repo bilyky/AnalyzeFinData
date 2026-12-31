@@ -91,7 +91,7 @@ def get_monitored_positions() -> list:
         _log.error(f"Error loading positions from workbook: {e}")
     return positions
 
-def one_stop_per_symbol(positions: list) -> list:
+def one_stop_per_symbol(positions: list, warn: bool = True) -> list:
     """One row per symbol, with its highest stop (the first to be hit), so the breach check and
     the recovery check use the same stop.
 
@@ -99,7 +99,7 @@ def one_stop_per_symbol(positions: list) -> list:
     price between them. The breach check went row by row (under the higher stop: breach) while
     the recovery check took the last row's stop (2% over the lower one: recovered), so the name
     was forgotten and re-sent as a new breach every other run: it was in all 8 alert emails on
-    Saturday 11-14."""
+    Saturday 11-14. ``warn=False`` logs the duplicates at INFO (the monitor warns once a day)."""
     best, dups = {}, set()
     for p in positions:
         s = p["symbol"]
@@ -109,7 +109,7 @@ def one_stop_per_symbol(positions: list) -> list:
                 continue
         best[s] = p
     if dups:
-        _log.warning("Short_Long lists these symbols more than once; using the highest stop of each: "
+        (_log.warning if warn else _log.info)("Short_Long lists these symbols more than once; using the highest stop of each: "
                      + ", ".join(f"{s} {best[s]['stop']}" for s in sorted(dups)))
     return list(best.values())
 
@@ -130,7 +130,13 @@ def monitor():
     if not _trading_day():
         _log.info("Not a trading day: no stop check (prices would be the last close).")
         return
-    monitored = one_stop_per_symbol(get_monitored_positions())
+    state = load_state()
+    today = datetime.date.today().isoformat()
+    dups_warned = state.get("dups_warned", "")
+    rows = get_monitored_positions()
+    monitored = one_stop_per_symbol(rows, warn=dups_warned != today)
+    if len(monitored) < len(rows):
+        dups_warned = today   # PROD 12-28..12-31: the same duplicate warned on all 50 runs
     if not monitored:
         _log.info("No positions with valid stops found to monitor.")
         return
@@ -143,7 +149,6 @@ def monitor():
     # Load previous state. "alerted" remembers what each email already reported, so a
     # breach is emailed once, not again each time the price crosses back over the stop
     # (PROD 2026-11-03: 7 emails in one day, the same 9-12 breaches in each).
-    state = load_state()
     last_breached = state.get("last_breached", {})
     alerted = dict(state.get("alerted", last_breached))
     alerted_before = dict(alerted)   # as of the last run; `alerted` is updated below
@@ -288,6 +293,8 @@ def monitor():
     saved = {"last_breached": current_breaches, "alerted": alerted}
     if blind_alerted:
         saved["blind_alerted"] = blind_alerted   # the day the no-prices email went out
+    if dups_warned:
+        saved["dups_warned"] = dups_warned
     save_state(saved)
 
 if __name__ == "__main__":
