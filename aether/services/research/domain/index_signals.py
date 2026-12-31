@@ -57,3 +57,56 @@ def below_golden_cross(closes) -> bool:
     """R&D #152: the 50-day mean is below the 200-day mean on the last close (the risk-off side of the golden cross)."""
     fast, slow = _mean_last(closes, FAST_N), _mean_last(closes, SLOW_N)
     return fast is not None and slow is not None and fast < slow
+
+
+# --- Owner signals, 2026-12-28 ("above 200 and double drops or W pattern"), recorded as shadow markers ---------------
+# Chaikin's Power Gauge Report of 2026-12-28 called SPY's 12-24 close back above its 200-day mean, after a double
+# bottom (11-20 and 12-15), a buy signal. These two rules record both signals so their live record builds; they place
+# no order. SPY 2000-2026 (descriptive, not a judged study): reclaim_200 fired 29 times, next 60 sessions median
+# +4.08% (19 of 28 up) vs +2.99% on any day, next 20 sessions +0.37%; double_bottom_w fired 3 times (2016-02,
+# 2022-10, 2026-12), too few to judge.
+
+RECLAIM_BELOW_N = 10            # sessions below the 200-day mean before the close back above it
+RECLAIM_LOOKBACK = TREND_N + RECLAIM_BELOW_N + 1
+W_RECENT = 40                   # the second low: the lowest close of the last 40 sessions (today excluded)
+W_GAP = 10                      # at least 10 sessions between the two lows
+W_FAR = 120                     # the first low: the lowest close from 120 sessions back to 10 before the second
+W_MATCH = 0.02                  # the lows within 2% of each other
+W_PEAK = 0.04                   # the peak between them at least 4% above the higher low
+W_DROP = 0.07                   # the first low at least 7% under the highest close of the 60 sessions before it
+W_PRIOR = 60
+W_LOOKBACK = W_FAR + W_PRIOR + 1
+
+
+def reclaim_200(closes) -> bool:
+    """The last close is above its 200-day mean after RECLAIM_BELOW_N closes in a row at or below theirs."""
+    c = list(closes)
+    if len(c) < RECLAIM_LOOKBACK:
+        return False
+    t = len(c) - 1
+
+    def sma(k):
+        return sum(c[k - TREND_N + 1:k + 1]) / TREND_N
+
+    return c[t] > sma(t) and all(c[k] <= sma(k) for k in range(t - RECLAIM_BELOW_N, t))
+
+
+def double_bottom_w(closes) -> bool:
+    """A 'W': two matching lows after a fall, and the last close is the first one above the peak between them."""
+    c = list(closes)
+    if len(c) < W_LOOKBACK:
+        return False
+    t = len(c) - 1
+    j = min(range(t - W_RECENT, t), key=lambda k: (c[k], -k))         # second low (the latest if tied)
+    first_from = t - W_FAR
+    if j - W_GAP <= first_from:
+        return False
+    i = min(range(first_from, j - W_GAP + 1), key=lambda k: (c[k], k))  # first low (the earliest if tied)
+    if abs(c[j] / c[i] - 1) > W_MATCH:
+        return False
+    peak = max(c[i + 1:j])
+    if peak < (1 + W_PEAK) * max(c[i], c[j]):
+        return False
+    if max(c[max(0, i - W_PRIOR):i]) < (1 + W_DROP) * c[i]:
+        return False
+    return c[t] > peak and max(c[j:t]) <= peak

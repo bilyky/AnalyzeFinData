@@ -84,7 +84,8 @@ class TestOracleSection(unittest.TestCase):
         self.assertEqual(sorted((e["symbol"], e["fired"]) for e in rb), [("QQQ", False), ("SPY", True)])
         # the R&D #152 markers log SPY too (too few bars here, so not fired) and add no note
         self.assertEqual(sorted(e["rule"] for e in logged if e["rule"] != "R&D #138"),
-                         ["R&D #152 RSI(2)", "R&D #152 golden cross"])
+                         ["R&D #152 RSI(2)", "R&D #152 golden cross", "owner 2026-12-28 double_bottom_w",
+                          "owner 2026-12-28 reclaim_200"])
         self.assertNotIn("RSI(2)", out)
         self.assertEqual(rule_shadow.read(), [])         # its own store: nothing in the buy-rule shadow log
 
@@ -92,7 +93,8 @@ class TestOracleSection(unittest.TestCase):
         data = {s: self.bars([10.0, 11.0, 12.0, 13.0]) for s in ("SPY", "QQQ")}
         with mock.patch.object(oracle.risk_utils, "_load_ohlcv_bars", side_effect=lambda s: data[s]):
             self.assertEqual(oracle.rubber_band_section(), "")
-        self.assertEqual(len(marker_log.read()), 4)      # rubber band on SPY and QQQ, RSI(2) and golden cross on SPY
+        # rubber band on SPY and QQQ; RSI(2), golden cross, back above 200-day and double bottom on SPY
+        self.assertEqual(len(marker_log.read()), 6)
 
     def test_missing_bars_and_errors_never_raise(self):
         with mock.patch.object(oracle.risk_utils, "_load_ohlcv_bars", return_value=([], [], [], [])):
