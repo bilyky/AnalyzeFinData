@@ -490,7 +490,10 @@ def simulate(panel, bars, calendar, *, risk_rules=True, cost_bps=10.0,
             remaining += 1
 
     return {"curve": curve, "trades": trades, "traded_usd": traded_usd,
-            "open_positions": sorted(pos), "cap_trims": cap_trims}
+            "open_positions": sorted(pos), "cap_trims": cap_trims,
+            # Open book at the last close (the momentum paper portfolio, R&D #145, lists it).
+            "positions": {s: {"qty": p["qty"], "entry": p["entry"], "entry_date": p["entry_date"],
+                              "stop": p["stop"], "last": p["last"]} for s, p in sorted(pos.items())}}
 
 
 def buy_and_hold(bars, calendar, symbols, cost_bps=10.0, initial=INITIAL_EQUITY) -> dict:

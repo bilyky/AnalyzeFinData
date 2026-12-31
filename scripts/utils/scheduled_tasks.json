@@ -122,6 +122,15 @@
       "description": "Reads the newest fit run (Data/elliott_fit_<day>.json), re-finds each confirmed cell's setups on the latest bars with the cell's own settings, records every setup made after the fit run once, updates outcomes (target, stop or horizon) and scores the resolved ones against the random-walk chance. Writes Data/elliott_forward_<fit day>.json and appends new and resolved setups to Data/elliott_forward_log.jsonl. Read-only on prices; no broker or AI calls. Exits 1 when there is no fit snapshot."
     },
     {
+      "name": "AETHER_MomentumPaper",
+      "schedule": {"type": "daily", "at": "19:15"},
+      "script": "scripts/monitoring/momentum_paper.py", "args": "--record",
+      "time_limit_min": 15,
+      "log": "momentum_paper_task.log",
+      "summary": "Nightly: the momentum top 10 paper portfolio, next to the AI game (R&D #145).",
+      "description": "Replays R&D #145's rules (monthly momentum top 10, ATR stops, per-trade loss cap, SPY 200-day regime stand-in, 10 bps) from the game's first day (2026-06-17) with $10,000 over today's cached bars, and appends a row for each day not yet in Data/momentum_paper.jsonl (equity, cash, exits, and the open book on the last day). Rows written on their own day are the live record; earlier days are flagged backfill. Read-only on prices; no broker or AI calls; never writes the game's file."
+    },
+    {
       "name": "AETHER_PreFlight_Audit",
       "schedule": {"type": "daily", "at": "21:30"},
       "script": "scripts/diagnostics/preflight_validator.py", "args": "--email",

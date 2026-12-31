@@ -27,11 +27,13 @@ from aether.services.research.adapters.earnings_calendar import EarningsHistoryC
 from aether.services.research.adapters.elliott_catalog_files import FileCatalogStore
 from aether.services.research.adapters.labels_jsonl import JsonlLabelStore
 from aether.services.research.adapters.momentum_jsonl import JsonlMomentumLog
+from aether.services.research.adapters.momentum_paper_jsonl import JsonlPaperLog
+from aether.services.research.adapters.momentum_replay import StudyReplay
 from aether.services.research.adapters.ohlcv_bars import CachedBars
 from aether.services.research.adapters.ohlcv_files import OhlcvFileBars
 from aether.services.research.adapters.openpyxl_source import OpenpyxlResearchSource
 from aether.services.research.adapters.sec_edgar import SecEdgarFilings
-from aether.services.research.api import LabelReleases, MomentumShadow
+from aether.services.research.api import LabelReleases, MomentumPaper, MomentumShadow
 from aether.services.research.elliott_app import ElliottCatalog
 from aether.services.research.elliott_fit_app import ElliottFit
 from aether.services.research.elliott_forward_app import ElliottForward
@@ -145,6 +147,12 @@ def research_momentum(*, log=None) -> MomentumShadow:
     """The momentum top 10 in shadow (R&D #145): split-adjusted bars from the OHLCV cache and the log file named in
     ``aether.ledgers`` (read at call time, so the test harness's redirect applies)."""
     return MomentumShadow(CachedBars(), JsonlMomentumLog(ledgers.MOMENTUM_SHADOW_FILE), logger=log)
+
+
+def research_momentum_paper(*, log=None) -> MomentumPaper:
+    """The momentum top 10 as a paper portfolio (R&D #145): the study's own replay over the OHLCV cache and the
+    daily log named in ``aether.ledgers`` (read at call time, so the test harness's redirect applies)."""
+    return MomentumPaper(StudyReplay(), JsonlPaperLog(ledgers.MOMENTUM_PAPER_FILE), logger=log)
 
 
 def ledger_service(*, log=None) -> LedgerService:
