@@ -113,6 +113,15 @@
       "description": "Re-reads SEC 8-K item 2.02 filings for our stocks (Data/earnings_history.json), fetches each new report's press release and asks the configured cheap AI tier for three labels with one fixed prompt: results beat/miss, guidance raised/lowered, tone. Writes Data/earnings_8k_labels.jsonl. New reports first, then the 2021+ backfill, at most 50 per night to start (the cheap tier is shared with the trade run). An SEC block or AI outage writes nothing, stops the run and exits 1. The prompt holds only the press-release text (no ticker or date). Only public SEC documents go to the model."
     },
     {
+      "name": "AETHER_InvestPlanAlert",
+      "schedule": {"type": "daily", "at": "06:15"},
+      "script": "scripts/monitoring/invest_plan.py", "args": "--alert",
+      "time_limit_min": 10,
+      "log": "invest_plan_alert_task.log",
+      "summary": "Morning: email the dated plan's actions (ride triggers, stops), doubts and watch markers.",
+      "description": "Runs after the 05:30 morning bar refresh and before the open. Checks the dated invest plan (Data/position_watch/invest_plan.json) on the last completed session: a ride drop trigger, a stop, a due step, or a doubt in the data. Also reports the shadow watch markers on SPY (back above the 200-day, double bottom W), which never buy by themselves. Emails once per price bar and only when there is something to say; the last sent bar is kept in Data/position_watch/invest_plan_alert.json. Read-only on prices and the plan; no broker or AI calls. Recommend-only: a human places any order."
+    },
+    {
       "name": "AETHER_ElliottForward",
       "schedule": {"type": "daily", "at": "18:45"},
       "script": "scripts/backtesting/elliott_forward.py", "args": "",

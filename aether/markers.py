@@ -70,6 +70,19 @@ MARKERS = {
                  "the record compares the next 20 sessions on these days with the other days.",
         study={"SPY": "S&P 500 1950 on: in cash while this held, worst drawdown -33.9% vs -56.8% buy-and-hold, Sharpe "
                       "0.67 vs 0.58, CAGR 7.5% vs 8.2% (cash at 0%)"}),
+    "reclaim_200": Marker(
+        id="reclaim_200", name="Back above 200-day", rule="owner 2026-12-28 reclaim_200", funds=("SPY",), horizon=60,
+        detect=index_signals.reclaim_200, lookback=index_signals.RECLAIM_LOOKBACK,
+        describe="SPY closes above its 200-day mean after 10 or more closes at or below it (owner 2026-12-28, from "
+                 "Chaikin's 12-28 'all-clear buy signal'). The record scores the next 60 sessions.",
+        study={"SPY": "SPY 2000-2026, descriptive (not judged): 29 firings; next 60 sessions median +4.08% (19 of 28 up) "
+                      "vs +2.99% on any day; next 20 sessions median +0.37% (15 of 28 up)"}),
+    "double_bottom_w": Marker(
+        id="double_bottom_w", name="Double bottom (W)", rule="owner 2026-12-28 double_bottom_w", funds=("SPY",),
+        horizon=60, detect=index_signals.double_bottom_w, lookback=index_signals.W_LOOKBACK,
+        describe="Two lows within 2% of each other at least 10 sessions apart, after a fall of 7% or more, and SPY's "
+                 "first close above the peak between them (owner 2026-12-28). The record scores the next 60 sessions.",
+        study={"SPY": "SPY 2000-2026, descriptive: 3 firings (2016-02-22, 2022-10-24, 2026-12-24); too few to judge"}),
 }
 
 

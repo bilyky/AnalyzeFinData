@@ -55,8 +55,10 @@ class TestView(unittest.TestCase):
             loads.append(sym)
             return DATES, CLOSES, CLOSES, CLOSES
         out = markers.view(load, marker_log)
-        self.assertEqual(loads, ["SPY", "QQQ", "SPY", "SPY"])      # rubber band (SPY, QQQ), RSI(2), golden cross
-        self.assertEqual([m["id"] for m in out["markers"]], ["rubber_band", "rsi2", "below_golden_cross"])
+        # rubber band (SPY, QQQ), RSI(2), golden cross, back above 200-day, double bottom
+        self.assertEqual(loads, ["SPY", "QQQ", "SPY", "SPY", "SPY", "SPY"])
+        self.assertEqual([m["id"] for m in out["markers"]], ["rubber_band", "rsi2", "below_golden_cross",
+                                                           "reclaim_200", "double_bottom_w"])
         f = out["markers"][0]["funds"]
         self.assertEqual([x["fund"] for x in f], ["SPY", "QQQ"])
         self.assertIn("+0.38%", f[1]["study"])
@@ -66,7 +68,9 @@ class TestView(unittest.TestCase):
         entries, fired = markers.record_today(lambda s: (data[s][0], [], [], data[s][1]), marker_log)
         self.assertEqual([(e["symbol"], e["fired"], e["rule"]) for e in entries],
                          [("SPY", True, "R&D #138"), ("QQQ", False, "R&D #138"),
-                          ("SPY", False, "R&D #152 RSI(2)"), ("SPY", False, "R&D #152 golden cross")])
+                          ("SPY", False, "R&D #152 RSI(2)"), ("SPY", False, "R&D #152 golden cross"),
+                          ("SPY", False, "owner 2026-12-28 reclaim_200"),
+                          ("SPY", False, "owner 2026-12-28 double_bottom_w")])
         self.assertEqual([(m.id, s, d) for m, s, d in fired], [("rubber_band", "SPY", "2030-01-05")])
 
 
@@ -78,6 +82,11 @@ class TestIndexMarkers(unittest.TestCase):
         self.assertEqual((r.funds, r.horizon, r.kind), (("SPY",), 3, "event"))
         self.assertEqual((g.funds, g.horizon, g.kind), (("SPY",), 20, "state"))
         self.assertEqual(set(r.study) | set(g.study), {"SPY"})
+
+    def test_owner_markers_are_shadow_event_markers_on_spy(self):
+        for mid in ("reclaim_200", "double_bottom_w"):
+            m = markers.MARKERS[mid]
+            self.assertEqual((m.funds, m.horizon, m.kind, m.status), (("SPY",), 60, "event", "shadow"), mid)
 
     def test_state_marker_alerts_only_on_the_first_bar(self):
         n = 260
@@ -107,7 +116,7 @@ class TestIndexMarkers(unittest.TestCase):
         c = [100.0]
         for _ in range(600):
             c.append(c[-1] * (1 + rng.gauss(0.0004, 0.012)))
-        for mid in ("rsi2", "below_golden_cross"):
+        for mid in ("rsi2", "below_golden_cross", "reclaim_200", "double_bottom_w"):
             m = markers.MARKERS[mid]
             for i in range(m.lookback, len(c)):
                 self.assertEqual(m.detect(c[:i + 1]), m.detect(c[i - m.lookback + 1:i + 1]), (mid, i))
