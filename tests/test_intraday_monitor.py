@@ -215,6 +215,24 @@ class TestBreachIsEmailedOnce(unittest.TestCase):
         with self.assertNoLogs("aether.monitor", level="WARNING"):
             self.assertEqual(monitor.one_stop_per_symbol(rows[1:2]), rows[1:2])
 
+    @mock.patch("intraday_monitor.save_state")
+    @mock.patch("intraday_monitor.get_live_prices", return_value={"XX": 9.0})
+    @mock.patch("intraday_monitor.get_monitored_positions",
+                return_value=[{"symbol": "XX", "stop": 5}, {"symbol": "XX", "stop": 7}])
+    def test_duplicate_warns_once_a_day(self, _pos, _px, save):
+        today = monitor.datetime.date.today().isoformat()
+        with mock.patch("intraday_monitor.load_state", return_value={"last_breached": {}}), \
+                self.assertLogs("aether.monitor", level="WARNING") as logs:
+            monitor.monitor()
+        self.assertTrue(any("more than once" in m for m in logs.output))
+        self.assertEqual(save.call_args[0][0]["dups_warned"], today)
+        with mock.patch("intraday_monitor.load_state", return_value={"last_breached": {}, "dups_warned": today}), \
+                self.assertNoLogs("aether.monitor", level="WARNING"):
+            monitor.monitor()
+        with mock.patch("intraday_monitor.load_state", return_value={"last_breached": {}, "dups_warned": "2000-01-01"}), \
+                self.assertLogs("aether.monitor", level="WARNING"):
+            monitor.monitor()
+
     def test_a_sold_name_is_forgotten(self):
         # GONE is no longer in the workbook (sold): it leaves the alerted memory even though no
         # quote says it recovered, so a later re-buy that breaches alerts again.

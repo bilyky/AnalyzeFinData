@@ -50,5 +50,24 @@ class TestMainSkipsOldDays(unittest.TestCase):
         self.assertIn("2026-11-03: 2 symbols have no snapshot. Not fetched", cm.output[0])
 
 
+class TestOnlyNewestOldDayWarns(unittest.TestCase):
+    def test_older_missing_days_log_info(self):
+        today, d1, d2 = D(2026, 12, 31), D(2026, 12, 30), D(2026, 12, 29)
+        with mock.patch.object(sys, "argv", ["run_history.py", "3"]), \
+                mock.patch("run_history.load_symbols", return_value=["A"]), \
+                mock.patch("run_history.trading_days", return_value=[today, d1, d2]), \
+                mock.patch("run_history.days_missing", side_effect=lambda syms, d: [] if d == today else ["A"]), \
+                mock.patch("run_history.fetchable", side_effect=lambda d: d == today), \
+                mock.patch("run_history.powergauge.login", return_value={"jsessionid": "x"}), \
+                self.assertLogs("aether.run_history", level="INFO") as cm:
+            run_history.main()
+        warns = [m for m in cm.output if m.startswith("WARNING") and "no snapshot" in m]
+        infos = [m for m in cm.output if m.startswith("INFO") and "no snapshot" in m]
+        self.assertEqual(len(warns), 1)
+        self.assertIn("2026-12-30:", warns[0])
+        self.assertEqual(len(infos), 1)
+        self.assertIn("2026-12-29:", infos[0])
+
+
 if __name__ == "__main__":
     unittest.main()

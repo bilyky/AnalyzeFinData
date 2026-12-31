@@ -112,15 +112,19 @@ def main():
     sid_str = session_id.get('jsessionid', '') if isinstance(session_id, dict) else str(session_id)
     _log.console(f"Session: {sid_str[:8]}...\n")
 
+    # Only the newest day too old to fetch is a warning: older ones were reported on earlier
+    # runs (PROD 12-28..12-31: the same 2-3 missing symbols warned 4 times a run).
+    newest_old = next((d for d in days if not fetchable(d)), None)
     for day in reversed(days):   # oldest first so prevPG chain builds forward
         missing = days_missing(symbols, day)
         if not missing:
             _log.console(f"{day}: all {len(symbols)} symbols cached — skip")
             continue
         if not fetchable(day):
-            _log.warning(f"{day}: {len(missing)} symbols have no snapshot. Not fetched: the API serves "
-                         f"current values only, so a fetch would store today's data under {day}. "
-                         f"First missing: {', '.join(missing[:10])}")
+            (_log.warning if day == newest_old else _log.info)(
+                f"{day}: {len(missing)} symbols have no snapshot. Not fetched: the API serves "
+                f"current values only, so a fetch would store today's data under {day}. "
+                f"First missing: {', '.join(missing[:10])}")
             continue
 
         total = len(missing)
