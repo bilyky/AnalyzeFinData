@@ -15,6 +15,7 @@ import os
 import pytz
 from pathlib import Path
 from aether import ledgers, paths, risk_utils
+from aether.services.ledger.api import BREAKER_TRIGGER
 from aether.logger import get_logger as _get_logger
 
 _log = _get_logger("circuit_breaker")
@@ -225,23 +226,25 @@ def breaker_note(today: str | None = None) -> str | None:
     return note + "."
 
 
-def log_circuit_breaker_trigger_dna(reason: str, state: dict, prices=None, _spy_series=None):
-    """Backfeed the systemic trigger event directly into the unified Trade History DNA Ledger."""
-    dna_file = ledgers.TRADE_DNA_FILE
-    dna_file.parent.mkdir(parents=True, exist_ok=True)
+def log_circuit_breaker_trigger_dna(reason: str, state: dict, prices=None, _spy_series=None, ledger=None):
+    """Backfeed the systemic trigger event directly into the unified Trade History DNA Ledger.
+
+    ``ledger`` is the ledger service, passed in by the caller (the game builds it through
+    ``aether.bootstrap``; S8's trading unit of work will inject it). The breaker doesn't import the
+    composition root. Without a ledger nothing is recorded, and the error says so."""
     today = str(datetime.date.today())
-
-    records = []
-    if dna_file.exists():
-        try:
-            with open(dna_file, "r", encoding="utf-8") as f:
-                records = json.load(f)
-        except Exception:
-            records = []
-
-    for r in records:  # deduplicate: only one trigger per day
-        if isinstance(r, dict) and r.get("type") == "CIRCUIT_BREAKER_TRIGGER" and r.get("date") == today:
+    # The ledger service owns the file (R&D #78 S7). An unreadable ledger used to be read as empty
+    # and then written whole, losing every closed-trade record; now nothing is written over it.
+    if ledger is None:
+        _log.error("Circuit breaker trigger not recorded: no ledger service was passed in.")
+        return
+    try:
+        if ledger.breaker_trigger_logged_on(today):  # one trigger per day
             return
+    except Exception as e:
+        _log.error(f"Circuit breaker trigger not recorded: the trade ledger can't be read ({e}). "
+                   "It was left as it is.")
+        return
 
     spy_series = _spy_series if _spy_series is not None else load_spy_history()
     spy_return = 0.0
@@ -260,7 +263,7 @@ def log_circuit_breaker_trigger_dna(reason: str, state: dict, prices=None, _spy_
         for sym, pos in state.get("positions", {}).items()
     ]
     record = {
-        "type": "CIRCUIT_BREAKER_TRIGGER",
+        "type": BREAKER_TRIGGER,
         "date": today,
         "time": datetime.datetime.now().strftime("%H:%M:%S"),
         "reason": reason,
@@ -272,16 +275,13 @@ def log_circuit_breaker_trigger_dna(reason: str, state: dict, prices=None, _spy_
         "profile": state.get("profile", "DEFENSIVE")
     }
     
-    records.append(record)
-    
     try:
-        with open(dna_file, "w", encoding="utf-8") as f:
-            json.dump(records, f, indent=4)
+        ledger.record_breaker_trigger(record)
         _log.warning(f"  [Breaker Backfeed] Logged systemic trigger DNA to unified ledger (trade_history_dna.json)!")
     except Exception as e:
         _log.error(f"Failed to log circuit breaker trigger DNA: {e}")
 
-def enforce_circuit_breaker(state, prices=None) -> list[str]:
+def enforce_circuit_breaker(state, prices=None, ledger=None) -> list[str]:
     """
     If the Circuit Breaker is active, dynamically freeze buying and tighten stop-losses
     on all active positions to protect capital.
@@ -320,7 +320,7 @@ def enforce_circuit_breaker(state, prices=None) -> list[str]:
         return []
         
     _log.warning(f"CIRCUIT BREAKER TRIGGERED! Reason: {reason}")
-    log_circuit_breaker_trigger_dna(reason, state, prices, _spy_series=load_spy_history())
+    log_circuit_breaker_trigger_dna(reason, state, prices, _spy_series=load_spy_history(), ledger=ledger)
     
     # 1. Freeze all buying (clears any queued buy orders)
     queued = state.get("queued_orders", [])

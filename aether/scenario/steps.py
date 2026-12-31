@@ -224,7 +224,7 @@ def price_and_settle(state, all_syms, symbols_to_check, today):
         raise RuntimeError("Critical Data Failure: Both E*TRADE and Google Finance fallback returned no prices. No live source of truth available!")
 
     # --- Systemic Crash Circuit Breaker Guard ---
-    game.circuit_breaker.enforce_circuit_breaker(state, prices)
+    game.circuit_breaker.enforce_circuit_breaker(state, prices, ledger=game.ledger_service(log=game._log))
 
     # --- Options Settlement Pass (R&D #26) ---
     # Settle any active weekly Covered Calls expiring today!
@@ -1143,6 +1143,11 @@ def deploy_capital(state, prices, rules, ws, top_buys, available_slots, min_cash
                     if any(t.get("symbol") == sym and t.get("type") == "SELL" and t.get("date") == today
                            for t in state["history"]):
                         game._log.info(f"🛡️ [Pyramiding Pass] {sym}: sold earlier today; no scale-in.")
+                        continue
+                    # Excluded funds (leveraged / inverse / crypto, aether/instruments.py) get no new long exposure:
+                    # the same long scoring that keeps them out of new buys would decide the add (owner 2026-12-28).
+                    if game.instruments.is_excluded(sym):
+                        game._log.info(f"🛡️ [Pyramiding Pass] {sym}: excluded instrument; no scale-in.")
                         continue
                     # R&D #31 adds only to protected positions: the stop is at or above cost.
                     stop_loss = pos.get("stop_loss") or 0.0

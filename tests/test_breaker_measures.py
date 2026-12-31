@@ -3,6 +3,7 @@ import datetime
 import unittest
 from unittest import mock
 
+from aether import bootstrap
 from aether import circuit_breaker as cb
 
 
@@ -110,7 +111,8 @@ class TestVxxAndLedger(unittest.TestCase):
         today = _TODAY
         series = _series([104.0] * 14 + [100.0], today - datetime.timedelta(days=1))
         with mock.patch.object(cb, "load_vxx_prev_close", return_value=None),                 mock.patch.object(cb.ledgers, "TRADE_DNA_FILE", cb.Path(self._tmp()) / "dna.json"):
-            cb.log_circuit_breaker_trigger_dna("test", {"positions": {}}, prices={"SPY": 101.0}, _spy_series=series)
+            cb.log_circuit_breaker_trigger_dna("test", {"positions": {}}, prices={"SPY": 101.0}, _spy_series=series,
+                                              ledger=bootstrap.ledger_service())
         import json as _json
         rec = _json.loads((cb.Path(self._dir) / "dna.json").read_text(encoding="utf-8"))
         rows = rec if isinstance(rec, list) else rec.get("trades", rec.get("records", [rec]))

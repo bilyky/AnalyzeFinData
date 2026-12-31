@@ -823,9 +823,11 @@ async function loadAiBuildout() {
 }
 
 // Markers (aether/markers.py): each marker on each fund, today, the recent record from the bars, the shadow log,
-// and a chart per fund: the last ~250 closes with a point on each firing (green: next day up, red: down, grey: open).
+// and a chart per fund: the last ~250 closes with a point on each firing (green: up over the marker's horizon, red: down,
+// grey: open).
 const _markerCharts = {};
-function drawMarkerChart(id, ch) {
+function drawMarkerChart(id, ch, horizon) {
+    const ahead = horizon > 1 ? `next ${horizon} days` : "next day";
     const ctx = $(id);
     if (!ctx || !ch || !(ch.dates || []).length || typeof Chart === "undefined") return;
     const at = Object.fromEntries(ch.dates.map((d, i) => [d, i]));
@@ -844,7 +846,7 @@ function drawMarkerChart(id, ch) {
         options: {
             animation: false,
             plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => c.datasetIndex === 1
-                ? `fired ${c.raw.x}: next day ${c.raw.next === null || c.raw.next === undefined ? "not known yet" : (c.raw.next > 0 ? "+" : "") + Number(c.raw.next).toFixed(2) + "%"}`
+                ? `fired ${c.raw.x}: ${ahead} ${c.raw.next === null || c.raw.next === undefined ? "not known yet" : (c.raw.next > 0 ? "+" : "") + Number(c.raw.next).toFixed(2) + "%"}`
                 : `close ${c.parsed.y}` } } },
             scales: {
                 x: { type: "category", ticks: { color: "#64748b", maxTicksLimit: 8 }, grid: { color: "rgba(51,65,85,0.3)" } },
@@ -866,17 +868,19 @@ async function loadMarkers() {
         meta.textContent = d.error ? `Failed to load: ${d.error}`
             : "A marker is a pattern a study found worth watching. It does not trade. The recent record is recomputed "
               + "from the bars; the shadow record is what the live log saw since the marker went live.";
-        body.innerHTML = ms.map((m) => `
+        body.innerHTML = ms.map((m) => {
+            const ahead = m.horizon > 1 ? `next ${m.horizon} days` : "next day";
+            return `
             <div class="card mb-3">
                 <div class="font-semibold">${esc(m.name)} <span class="mut text-xs">${esc(m.rule)} · ${esc(m.status)} · ${esc(m.horizon)}-day horizon</span></div>
                 <div class="text-xs mut mb-2">${esc(m.describe)}</div>
                 <table class="data-table text-sm">
                     <thead><tr><th>Fund</th><th>Last bar</th><th title="Did the marker fire on the last bar?">Today</th>
                         <th title="Red closes in a row ending at the last bar">Red streak</th>
-                        <th title="Mean next-day return after the days it fired, last ~2 years">After fired (2y)</th>
-                        <th title="Mean next-day return over every day of the same window">Any day (2y)</th>
-                        <th title="The study's result over 1999-2026">Study</th>
-                        <th title="Live shadow log: next day after fired days vs other logged days">Shadow</th></tr></thead>
+                        <th title="Mean ${ahead} return after the days it fired, last ~2 years">After fired (2y)</th>
+                        <th title="Mean ${ahead} return over every day of the same window">Any day (2y)</th>
+                        <th title="The study's result">Study</th>
+                        <th title="Live shadow log: ${ahead} after fired days vs other logged days">Shadow</th></tr></thead>
                     <tbody>${(m.funds || []).map((f) => {
                         const r = f.recent || {}, fi = r.fired || {}, al = r.all_days || {};
                         const sf = (f.shadow || {}).fired, so = (f.shadow || {}).other;
@@ -893,13 +897,14 @@ async function loadMarkers() {
                     }).join("")}</tbody>
                 </table>
                 <div class="grid md:grid-cols-2 gap-3 mt-3">${(m.funds || []).map((f) => `
-                    <div><div class="text-xs mut mb-1">${esc(f.fund)}: last ~250 sessions · <span style="color:#22c55e">&#9679;</span> next day up · <span style="color:#ef4444">&#9679;</span> down · <span style="color:#9ca3af">&#9679;</span> not known yet</div>
+                    <div><div class="text-xs mut mb-1">${esc(f.fund)}: last ~250 sessions · <span style="color:#22c55e">&#9679;</span> ${ahead} up · <span style="color:#ef4444">&#9679;</span> down · <span style="color:#9ca3af">&#9679;</span> not known yet</div>
                     <canvas id="marker-chart-${esc(m.id)}-${esc(f.fund)}" height="140"></canvas></div>`).join("")}</div>
                 <div class="text-xs mut mt-2">Recent firings: ${(m.funds || []).map((f) =>
                     `<b>${esc(f.fund)}</b> ` + ((f.recent_events || []).map((e) =>
                         `${esc(e.date)} <span class="${cls(e.next_pct)}">${pct(e.next_pct)}</span>`).join(", ") || "none")).join(" · ")}</div>
-            </div>`).join("") || `<div class="text-slate-500 py-6">No markers.</div>`;
-        ms.forEach((m) => (m.funds || []).forEach((f) => drawMarkerChart(`marker-chart-${m.id}-${f.fund}`, f.chart)));
+            </div>`;
+        }).join("") || `<div class="text-slate-500 py-6">No markers.</div>`;
+        ms.forEach((m) => (m.funds || []).forEach((f) => drawMarkerChart(`marker-chart-${m.id}-${f.fund}`, f.chart, m.horizon)));
     } catch (e) {
         meta.textContent = `Failed to load: ${e.message}`;
         body.innerHTML = "";

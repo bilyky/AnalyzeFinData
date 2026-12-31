@@ -29,7 +29,7 @@ MODULES = ["tests.test_scenario_steps", "tests.test_scenario_assemble", "tests.t
            "tests.test_scenario_queued", "tests.test_scenario_exits",
            "tests.test_scenario_sell_exec", "tests.test_scenario_buy_screen", "tests.test_scenario_rotation",
            "tests.test_scenario_deploy", "tests.test_scenario_finalize", "tests.test_scenario_workbook_gate",
-           "tests.test_breaker_freezes_buys"]
+           "tests.test_breaker_freezes_buys", "tests.test_pyramid_excluded"]
 
 # (label, exact text in steps.py, replacement). Each anchor must occur exactly once.
 MUTANTS = [
@@ -44,12 +44,13 @@ MUTANTS = [
     ("assemble: scarcity overwrite", 'and "is_scarcity" not in state["positions"][sym]', ''),
     # settle
     ("settle: no RuntimeError", 'raise RuntimeError("Critical Data Failure', 'return prices or ("Critical Data Failure'),
-    ("settle: skip circuit breaker", 'game.circuit_breaker.enforce_circuit_breaker(state, prices)', 'pass'),
+    ("settle: skip circuit breaker",
+     'game.circuit_breaker.enforce_circuit_breaker(state, prices, ledger=game.ledger_service(log=game._log))', 'pass'),
     ("settle: skip options settle", 'game.options.resolve_expiring_options(state, today, prices)', 'pass'),
     ("settle: equity not rounded", 'round(game._live_equity(state["balance"], state["positions"], prices), 0)',
      'game._live_equity(state["balance"], state["positions"], prices)'),
     # queued
-    ("queued: no reset", '    state["queued_orders"] = []\n\n\ndef decide_exits', '    pass\n\n\ndef decide_exits'),
+    ("queued: no reset", '    state["queued_orders"] = []\n\n\ndef _stop_check_line', '    pass\n\n\ndef _stop_check_line'),
     ("queued: sell no unwind", 'game.options.unwind_option_liability_if_held(sym, pos, state, price, today)\n            state["positions"].pop(sym)\n            proceeds',
      'state["positions"].pop(sym)\n            proceeds'),
     ("queued: no freshness skip", 'refusing to derive an ATR stop from untrustworthy data.")\n                    continue',
@@ -182,7 +183,8 @@ MUTANTS += [  # rotate_positions (R&D #27 momentum rotation)
     ("rot: market flag fixed", 'profile, game.is_market_hours(), available_slots', 'profile, True, available_slots'),
     ("rot: slots arg wrong", 'game.is_market_hours(), available_slots, max_positions,',
      'game.is_market_hours(), max_positions, max_positions,'),
-    ("rot: slots not returned", '    return available_slots\n', '    return 0\n'),
+    ("rot: slots not returned", '    state["balance"] += balance_addition\n    return available_slots\n',
+     '    state["balance"] += balance_addition\n    return 0\n'),
     ("rot: price fallback 0", 'price = prices.get(sym_to_sell, pos["cost"])', 'price = prices.get(sym_to_sell, 0.0)'),
     ("rot: no call unwind", 'game.options.unwind_option_liability_if_held(sym_to_sell, pos, state, price, today)', 'pass'),
     ("rot: position kept", 'state["positions"].pop(sym_to_sell)', 'pass'),
@@ -215,6 +217,8 @@ MUTANTS += [  # deploy_capital (BUY execution / queue, pyramiding, covered calls
      'else -2.0\n            if not frozen and cash_ratio > game.CFG.system_pyramiding_cash_ratio:'),
     ("dep: same-day guard off", 'sold earlier today; no scale-in.")\n                        continue',
      'sold earlier today; no scale-in.")\n                        pass'),
+    ("dep: excluded-fund guard off", 'excluded instrument; no scale-in.")\n                        continue',
+     'excluded instrument; no scale-in.")\n                        pass'),
     ("dep: stop-below-cost guard off", "is below cost ${pos['cost']:.2f}; no scale-in.\")\n                        continue",
      "is below cost ${pos['cost']:.2f}; no scale-in.\")\n                        pass"),
     ("dep: loss cap off", 'if risk_cap_usd is not None and cash_to_deploy > risk_cap_usd:',
@@ -230,7 +234,7 @@ MUTANTS += [  # deploy_capital (BUY execution / queue, pyramiding, covered calls
     ("dep: price fallback 0", '                    current_px = prices.get(sym, pos["cost"])',
      '                    current_px = prices.get(sym, 0.0)'),
     ("dep: winner >=", 'is_winner = (current_px > pos["cost"])', 'is_winner = (current_px >= pos["cost"])'),
-    ("dep: peak 98%->97%", '>= current_px * 0.98)', '>= current_px * 0.97)'),
+    ("dep: peak 98%->97%", 'PYRAMID_PEAK_TOLERANCE = 0.98', 'PYRAMID_PEAK_TOLERANCE = 0.97'),
     ("dep: s10 off row[25]", '                            s10 = row[24] or 0.0\n                            l60 = row[25] or 0.0',
      '                            s10 = row[25] or 0.0\n                            l60 = row[25] or 0.0'),
     ("dep: room > -> >=", 'if remaining_room > 500.0:', 'if remaining_room >= 500.0:'),
