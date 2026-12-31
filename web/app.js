@@ -687,6 +687,9 @@ document.addEventListener("click", (e) => {
     const markersPanel = $("research-markers");
     if (markersPanel) markersPanel.classList.toggle("hidden", sub !== "markers");
     if (sub === "markers") loadMarkers();
+    const paperPanel = $("research-paper");
+    if (paperPanel) paperPanel.classList.toggle("hidden", sub !== "paper");
+    if (sub === "paper") loadPaper();
     if (sub === "predictions" && !_reservesLoaded) {
         // Set the flag only after the fetch resolves, so a failed load retries
         // on the next click instead of leaving the table permanently empty.
@@ -856,6 +859,86 @@ function drawMarkerChart(id, ch, horizon) {
     };
     if (_markerCharts[id]) _markerCharts[id].destroy();
     _markerCharts[id] = new Chart(ctx, cfg);
+}
+
+// Paper vs Game (R&D #145): the momentum top 10 paper portfolio's daily log next to the AI game and SPY, all in dollars
+// from the same $10,000 on the same first day. One y-axis (dollars). Colours: categorical slots 1-3 (dark steps).
+const PAPER_COLOURS = { paper: "#338ced", game: "#e76624", spy: "#00a888" };
+const PAPER_NAMES = { paper: "Momentum paper", game: "AI game", spy: "SPY" };
+let _paperChart = null;
+async function loadPaper() {
+    const meta = $("paper-meta");
+    const pct = (v) => (v === null || v === undefined) ? "—" : (v > 0 ? "+" : "") + Number(v).toFixed(2) + "%";
+    const usd = (v) => (v === null || v === undefined) ? "—" : "$" + Number(v).toLocaleString(undefined, { maximumFractionDigits: 0 });
+    let d;
+    try { d = await api("/api/momentum-paper"); } catch (e) { meta.textContent = `Failed to load: ${e.message}`; return; }
+    if (d.status === "error") { meta.textContent = `Failed to load: ${d.error}`; return; }
+    if (d.status !== "ok") {
+        meta.textContent = "No paper rows yet: the nightly task (AETHER_MomentumPaper) writes the first ones, or run "
+            + "scripts/monitoring/momentum_paper.py --record.";
+        ["paper-summary", "paper-legend", "paper-table", "paper-book", "paper-exits"].forEach((id) => { $(id).innerHTML = ""; });
+        return;
+    }
+    const r = d.rows || {};
+    meta.textContent = `R&D #145's rules, $${Number(d.initial).toLocaleString()} from ${d.start}, through ${d.as_of}. `
+        + `${r.live || 0} live day(s)${r.first_live ? ` since ${r.first_live}` : ""}; the other ${(r.total || 0) - (r.live || 0)} `
+        + "are backfill (the same rules replayed, not a live record). The game line has a point only where the nightly "
+        + "task read its equity. Nothing here trades.";
+    const s = d.summary || {};
+    const p = s.paper || {}, g = s.game || {}, sp = s.spy || {};
+    const row = (key, x, extra) => `<tr><td><span style="color:${PAPER_COLOURS[key]}">&#9632;</span> ${PAPER_NAMES[key]}</td>
+        <td>${usd(x.value)}</td><td class="${cls(x.return_pct)}">${pct(x.return_pct)}</td><td class="text-xs mut">${extra}</td></tr>`;
+    $("paper-summary").innerHTML = `<table class="data-table text-sm"><thead><tr><th></th><th>Value</th>
+        <th>Since ${esc(d.start)}</th><th>Notes</th></tr></thead><tbody>
+        ${row("paper", p, `max drawdown ${pct(p.max_drawdown_pct)} · ${esc(p.closed_trades ?? 0)} closed, ${esc(p.stop_exits ?? 0)} by stop · cash ${usd(p.cash)}`)}
+        ${row("game", g, g.as_of ? `read ${esc(g.as_of)}` : "not read yet")}
+        ${row("spy", sp, "bought at the first day's open")}</tbody></table>`;
+    const pts = d.points || [];
+    $("paper-legend").innerHTML = ["paper", "game", "spy"].map((k) =>
+        `<span class="mr-3"><span style="color:${PAPER_COLOURS[k]}">&#9632;</span> ${PAPER_NAMES[k]}</span>`).join("")
+        + `<span class="mut">dollars, from $${Number(d.initial).toLocaleString()}</span>`;
+    if (typeof Chart !== "undefined") {
+        const ds = (key, extra) => ({ label: PAPER_NAMES[key], data: pts.map((x) => x[key]), borderColor: PAPER_COLOURS[key],
+            backgroundColor: PAPER_COLOURS[key], borderWidth: 2, tension: 0.1, spanGaps: false, ...extra });
+        const cfg = {
+            type: "line",
+            data: { labels: pts.map((x) => x.day), datasets: [
+                ds("paper", { pointRadius: 0, pointHitRadius: 8 }),
+                ds("game", { pointRadius: 4, pointHoverRadius: 6, spanGaps: true }),
+                ds("spy", { pointRadius: 0, pointHitRadius: 8 }),
+            ] },
+            options: {
+                animation: false,
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: { mode: "index", intersect: false },
+                plugins: { legend: { display: false }, tooltip: { filter: (item) => item.parsed.y !== null, callbacks: {
+                    title: (items) => items.length ? `${items[0].label}${pts[items[0].dataIndex].backfill ? " (backfill)" : ""}` : "",
+                    label: (c) => `${c.dataset.label}: ${usd(c.parsed.y)}`,
+                } } },
+                scales: {
+                    x: { ticks: { color: "#94a3b8", maxTicksLimit: 8 }, grid: { color: "rgba(51,65,85,0.3)" } },
+                    y: { ticks: { color: "#94a3b8", callback: (v) => usd(v) }, grid: { color: "rgba(51,65,85,0.3)" } },
+                },
+            },
+        };
+        if (_paperChart) _paperChart.destroy();
+        _paperChart = new Chart($("paper-chart"), cfg);
+    }
+    $("paper-table").innerHTML = `<table class="data-table text-xs"><thead><tr><th>Day</th><th>Paper</th><th>AI game</th><th>SPY</th><th></th></tr></thead><tbody>`
+        + pts.slice().reverse().map((x) => `<tr><td>${esc(x.day)}</td><td>${usd(x.paper)}</td><td>${usd(x.game)}</td><td>${usd(x.spy)}</td>
+            <td class="mut">${x.backfill ? "backfill" : "live"}</td></tr>`).join("") + "</tbody></table>";
+    const book = d.positions || [];
+    $("paper-book").innerHTML = book.length ? `<table class="data-table text-sm"><thead><tr><th>Symbol</th><th>Since</th><th>Entry</th>
+        <th>Last</th><th>Stop</th><th>Value</th></tr></thead><tbody>${book.map((b) => `<tr><td class="font-semibold">${esc(b.symbol)}</td>
+        <td class="text-xs">${esc(b.entry_date)}</td><td>${Number(b.entry).toFixed(2)}</td>
+        <td class="${cls(b.last - b.entry)}">${Number(b.last).toFixed(2)}</td><td>${b.stop == null ? "—" : Number(b.stop).toFixed(2)}</td>
+        <td>${usd(b.qty * b.last)}</td></tr>`).join("")}</tbody></table>` : `<div class="mut text-sm">All cash.</div>`;
+    const ex = (d.exits || []).slice().reverse();
+    $("paper-exits").innerHTML = ex.length ? `<table class="data-table text-sm"><thead><tr><th>Day</th><th>Symbol</th><th>Why</th>
+        <th>Return</th></tr></thead><tbody>${ex.map((e) => `<tr><td class="text-xs">${esc(e.day)}</td><td>${esc(e.symbol)}</td>
+        <td class="text-xs">${esc(e.reason)}</td><td class="${cls(e.ret_pct)}">${pct(e.ret_pct)}</td></tr>`).join("")}</tbody></table>`
+        : `<div class="mut text-sm">No exits yet.</div>`;
 }
 
 async function loadMarkers() {

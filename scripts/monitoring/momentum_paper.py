@@ -4,6 +4,7 @@ the same days.
 
     python scripts/monitoring/momentum_paper.py            # today's replay vs SPY and the game
     python scripts/monitoring/momentum_paper.py --record   # append the days not yet in Data/momentum_paper.jsonl
+                                                           # (the last new row also stores the game's equity)
 
 Nothing here trades, changes a score or writes the game's file (its equity is read through the portfolio queries).
 """
@@ -34,7 +35,7 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     svc = bootstrap.research_momentum_paper()
     if a.record:
-        rows, s = svc.record()
+        rows, s = svc.record(game_equity=game_equity())
         out = {"new_rows": len(rows), "last_day": rows[-1]["day"] if rows else None, "summary": s}
     else:
         out = svc.report(game_equity())

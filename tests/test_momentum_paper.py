@@ -71,6 +71,59 @@ class TestSnapshotRows(unittest.TestCase):
         self.assertTrue(all(r["start"] == mp.START and r["initial"] == mp.INITIAL for r in rows))
 
 
+class TestRowBenchmarks(unittest.TestCase):
+    def test_spy_as_dollars_from_the_first_open_and_game_on_the_last_row(self):
+        rows = mp.snapshot_rows(_replay(), set(), "x", first_record=True, game_equity=9905.016)
+        self.assertEqual([r["spy"] for r in rows], [10050.0, 10150.0, 10250.0, 9800.0])
+        self.assertEqual([r.get("game_equity") for r in rows], [None, None, None, 9905.02])
+
+    def test_no_spy_or_game_when_missing(self):
+        r = _replay()
+        r["spy"] = (D, [0.0, 1, 1, 1], [1.0, 1, 1, 1])
+        rows = mp.snapshot_rows(r, set(), "x", first_record=True)
+        self.assertFalse(any("spy" in x or "game_equity" in x for x in rows))
+        r.pop("spy")
+        self.assertFalse(any("spy" in x for x in mp.snapshot_rows(r, set(), "x", first_record=True)))
+
+
+class TestView(unittest.TestCase):
+    def _rows(self, game=None):
+        rows = mp.snapshot_rows(_replay(), set(D[:2]), "x", first_record=False, game_equity=game)
+        first = mp.snapshot_rows(_replay(), set(D[2:]), "y", first_record=True)   # D0, D1 as backfill
+        first[1]["game_equity"] = 10010.0                                        # a reading taken on D1
+        return first + rows
+
+    def test_points_summary_and_rows(self):
+        v = mp.view(self._rows(game=9905.0), game_now=1.0, game_as_of="ignored")
+        self.assertEqual((v["status"], v["start"], v["as_of"]), ("ok", D[0], D[3]))
+        self.assertEqual([p["paper"] for p in v["points"]], [10000.0, 10100.0, 9900.0, 9800.0])
+        self.assertEqual([p["game"] for p in v["points"]], [None, 10010.0, None, 9905.0])
+        self.assertEqual([p["backfill"] for p in v["points"]], [True, True, True, False])
+        s = v["summary"]
+        self.assertEqual((s["paper"]["value"], s["paper"]["return_pct"]), (9800.0, -2.0))
+        self.assertEqual(s["paper"]["max_drawdown_pct"], round((9800 / 10100 - 1) * 100, 2))
+        self.assertEqual((s["paper"]["closed_trades"], s["paper"]["stop_exits"]), (2, 1))
+        # as_of is the day the reading was taken (the row's recorded_on, "x" here), not the bar day it sits on
+        self.assertEqual((s["game"]["value"], s["game"]["return_pct"], s["game"]["as_of"]), (9905.0, -0.95, "x"))
+        self.assertEqual((s["spy"]["value"], s["spy"]["return_pct"]), (9800.0, -2.0))
+        self.assertEqual(v["rows"], {"total": 4, "live": 1, "first_live": D[3]})
+        self.assertEqual([e["symbol"] for e in v["exits"]], ["AA", "BB"])
+        self.assertEqual(v["exits"][0]["day"], D[2])
+        self.assertEqual([p["symbol"] for p in v["positions"]], ["CC"])
+
+    def test_game_now_when_the_log_has_no_reading(self):
+        rows = mp.snapshot_rows(_replay(), set(), "x", first_record=True)
+        g = mp.view(rows, game_now=10200.0, game_as_of="2026-12-31")["summary"]["game"]
+        self.assertEqual((g["value"], g["return_pct"], g["as_of"]), (10200.0, 2.0, "2026-12-31"))
+        self.assertIsNone(mp.view(rows)["summary"]["game"]["value"])
+
+    def test_empty_and_unsorted(self):
+        e = mp.view([], game_now=5.0)
+        self.assertEqual((e["status"], e["points"], e["game_now"]), ("no_data", [], 5.0))
+        rows = self._rows()
+        self.assertEqual([p["day"] for p in mp.view(list(reversed(rows)))["points"]], D)
+
+
 class TestSummary(unittest.TestCase):
     def test_vs_spy_and_game(self):
         r = _replay()
@@ -109,6 +162,16 @@ class TestUseCase(unittest.TestCase):
         MomentumPaper(FakeReplay(_replay()), log).record(today=D[3])
         self.assertEqual([(r["day"], r["backfill"]) for r in log.rows][-1], (D[3], False))
         self.assertTrue(all(r["backfill"] for r in log.rows[:3]))
+
+    def test_record_passes_the_game_reading_and_view_reads_the_log_only(self):
+        rep, log = FakeReplay(_replay()), MemLog()
+        svc = MomentumPaper(rep, log)
+        svc.record(today=D[3], game_equity=9900.0)
+        self.assertEqual(log.rows[-1]["game_equity"], 9900.0)
+        n = len(rep.calls)
+        v = svc.view(game_now=1.0)
+        self.assertEqual(len(rep.calls), n)          # no replay for the dashboard
+        self.assertEqual(v["summary"]["game"]["value"], 9900.0)
 
     def test_report(self):
         log = MemLog()
@@ -199,6 +262,57 @@ class TestWiring(unittest.TestCase):
         first, second = out.getvalue().split("\n}\n", 1)
         self.assertEqual(json.loads(first + "}")["new_rows"], 4)
         self.assertEqual(json.loads(second)["game_return_pct"], -0.95)
+
+    def test_cli_record_stores_the_game_reading(self):
+        import io
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "monitoring"))
+        import momentum_paper as cli
+        log = MemLog()
+        svc = MomentumPaper(FakeReplay(_replay()), log)
+        with mock.patch.object(cli.bootstrap, "research_momentum_paper", return_value=svc), \
+                mock.patch.object(cli, "game_equity", return_value=9905.02), mock.patch("sys.stdout", io.StringIO()):
+            cli.main(["--record"])
+        self.assertEqual(log.rows[-1]["game_equity"], 9905.02)
+
+    def test_api_reads_the_view_with_the_game_now_and_never_raises(self):
+        import types
+        import data_api
+        log = MemLog()
+        MomentumPaper(FakeReplay(_replay()), log).record(today=D[3])
+        svc = MomentumPaper(FakeReplay(_replay()), log)
+        with mock.patch.object(data_api, "_cached", side_effect=lambda k, t, fn: fn()), \
+                mock.patch.object(data_api, "_momentum_paper", return_value=svc):
+            with mock.patch.object(data_api, "_game_view", return_value=types.SimpleNamespace(equity=10100.0)):
+                d = data_api.read_momentum_paper()
+            self.assertEqual((d["status"], d["summary"]["game"]["value"]), ("ok", 10100.0))
+            self.assertEqual(len(d["points"]), 4)
+            with mock.patch.object(data_api, "_game_view", return_value=None):
+                self.assertIsNone(data_api.read_momentum_paper()["summary"]["game"]["value"])
+            with mock.patch.object(data_api, "_game_view", side_effect=OSError("disk")):
+                d = data_api.read_momentum_paper()
+            self.assertEqual((d["status"], d["points"]), ("error", []))
+            self.assertIn("disk", d["error"])
+
+    def test_route(self):
+        import asyncio
+        import types
+        import server
+        with mock.patch.object(server, "_cfg", return_value=types.SimpleNamespace(web_secret="s", admins=[])):
+            app = server.create_app()
+        fn = next(r.endpoint for r in app.routes if getattr(r, "path", None) == "/api/momentum-paper")
+        with mock.patch.object(server.data_api, "read_momentum_paper", return_value={"status": "ok"}):
+            self.assertEqual(asyncio.run(fn()), {"status": "ok"})
+
+    def test_dashboard_has_the_panel(self):
+        root = Path(__file__).resolve().parents[1] / "web"
+        html = (root / "index.html").read_text(encoding="utf-8")
+        js = (root / "app.js").read_text(encoding="utf-8")
+        for el in ('data-research-sub="paper"', 'id="research-paper"', 'id="paper-chart"', 'id="paper-table"',
+                   'id="paper-book"', 'id="paper-exits"', 'id="paper-summary"'):
+            self.assertIn(el, html)
+        self.assertIn('api("/api/momentum-paper")', js)
+        self.assertIn('if (sub === "paper") loadPaper();', js)
 
     def test_cli_game_equity_is_optional(self):
         import sys

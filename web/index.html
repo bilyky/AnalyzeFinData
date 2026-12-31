@@ -152,6 +152,7 @@
                 <button class="subtab-btn" data-research-sub="predictions">Predictions</button>
                 <button class="subtab-btn" data-research-sub="ai_buildout">Theme Watch</button>
                 <button class="subtab-btn" data-research-sub="markers" title="Market markers kept for study and validation (no trades)">Markers</button>
+                <button class="subtab-btn" data-research-sub="paper" title="Momentum top 10 paper portfolio vs the AI game vs SPY (R&amp;D #145, no trades)">Paper vs Game</button>
             </div>
 
             <div id="research-screener">
@@ -271,6 +272,22 @@
                 <h2 class="section-title mb-1">Markers (shadow: no trades, no score)</h2>
                 <div id="markers-meta" class="text-xs mut mb-2">Loading…</div>
                 <div id="markers-body"></div>
+            </div>
+
+            <!-- Paper vs Game sub-tab: the momentum top 10 paper portfolio (R&D #145) next to the AI game and SPY -->
+            <div id="research-paper" class="hidden">
+                <h2 class="section-title mb-1">Momentum top 10 paper portfolio vs the AI game (no trades)</h2>
+                <div id="paper-meta" class="text-xs mut mb-2">Loading…</div>
+                <div id="paper-summary" class="mb-3 overflow-x-auto"></div>
+                <div class="card mb-3">
+                    <div id="paper-legend" class="text-xs mut mb-1"></div>
+                    <div class="relative" style="height:320px"><canvas id="paper-chart" role="img" aria-label="Equity of the momentum paper portfolio, the AI game and SPY, in dollars from $10,000"></canvas></div>
+                    <details class="mt-2 text-xs"><summary class="cursor-pointer mut">Table view</summary><div id="paper-table" class="max-h-64 overflow-auto"></div></details>
+                </div>
+                <div class="grid md:grid-cols-2 gap-3">
+                    <div class="card"><div class="font-semibold mb-1">Open book (paper)</div><div id="paper-book" class="overflow-x-auto"></div></div>
+                    <div class="card"><div class="font-semibold mb-1">Recent exits (paper)</div><div id="paper-exits" class="overflow-x-auto"></div></div>
+                </div>
             </div>
         </section>
 

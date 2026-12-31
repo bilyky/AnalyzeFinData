@@ -153,7 +153,9 @@ compare on the same days. Research data only; nothing in the trade run reads it.
 **Wiring:** `aether.bootstrap.research_momentum_paper()`. Task `AETHER_MomentumPaper` (19:15) runs
 `scripts/monitoring/momentum_paper.py --record`; without `--record` it prints the report, with the
 game's equity read through `bootstrap().portfolio_queries` (the research service never reads the
-game's file).
+game's file). The dashboard's **Research → Paper vs Game** reads `MomentumPaper.view()` through
+`data_api.read_momentum_paper` (`/api/momentum-paper`): the log alone, no replay; each row carries SPY as
+dollars and, on the night it was written, the game's equity reading (the game keeps no daily equity history).
 
 ## Intel email filter (0.4.0)
 

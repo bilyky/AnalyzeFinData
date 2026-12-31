@@ -6,7 +6,7 @@ from __future__ import annotations
 import datetime
 
 from aether.logger import get_logger
-from aether.services.research.domain.momentum_paper import INITIAL, START, snapshot_rows, summary
+from aether.services.research.domain.momentum_paper import INITIAL, START, snapshot_rows, summary, view
 from aether.services.research.ports import PaperLog, PaperReplay
 
 
@@ -16,18 +16,24 @@ class MomentumPaper:
         self._log = log
         self._logger = logger or get_logger("momentum_paper")
 
-    def record(self, today: str | None = None) -> tuple:
-        """(new rows, summary). Appends a row for every replayed day not yet in the log."""
+    def record(self, today: str | None = None, game_equity: float | None = None) -> tuple:
+        """(new rows, summary). Appends a row for every replayed day not yet in the log; the last new row carries
+        ``game_equity`` (the game's equity read now) for the comparison chart."""
         today = today or datetime.date.today().isoformat()
         r = self._replay.run(START, INITIAL)
         logged = self._log.read()
-        rows = snapshot_rows(r, {x.get("day") for x in logged}, today, first_record=not logged)
+        rows = snapshot_rows(r, {x.get("day") for x in logged}, today, first_record=not logged,
+                             game_equity=game_equity)
         self._log.append(rows)
         s = summary(r, r.get("spy") or ([], [], []))
         if rows:
             self._logger.info(f"[momentum paper] +{len(rows)} row(s) to {rows[-1]['day']}: equity {s.get('equity')} "
                               f"({s.get('return_pct')}%), open {', '.join(s.get('open', [])) or 'none'}")
         return rows, s
+
+    def view(self, game_now: float | None = None, game_as_of: str | None = None) -> dict:
+        """The comparison view for the dashboard, from the log alone (cheap: no replay)."""
+        return view(self._log.read(), game_now, game_as_of)
 
     def report(self, game_equity: float | None = None) -> dict:
         """Today's replay vs SPY and the game, plus how many rows the log holds (live vs backfill)."""
