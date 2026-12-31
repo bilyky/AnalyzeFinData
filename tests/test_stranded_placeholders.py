@@ -5,7 +5,7 @@ Chaikin close-only placeholder bars (bar_provenance.is_provisional) used to surv
 the OHLCV series — weekend prints the API never returns, and weekday ones outside the
 merge's newest-3 window — and every range consumer read them as flat zero-volume bars,
 shrinking ATR (live stops too tight). Pins:
-  - the shared filter (real_dates / is_weekend);
+  - the shared filter (real_dates);
   - all three loaders drop interior placeholders (ohlcv_to_array, calculate_atr,
     _load_ohlcv_series), so ATR on a placeholder-laden series == ATR on its real bars;
   - true range is gap-aware: after a hole left by dropped placeholders a bar counts only
@@ -31,7 +31,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts", "syn
 
 import bar_provenance
 import powergauge
-import prune_weekend_placeholders as prune
+import prune_non_session_placeholders as prune
 import rapidapi
 from aether import patterns, risk_utils
 
@@ -76,10 +76,6 @@ class TestProvenanceHelpers(unittest.TestCase):
         ts = {"2026-06-01": _real(1), "2026-06-02": _ph(1), "2026-06-03": _real(1)}
         self.assertEqual(bar_provenance.real_dates(ts), ["2026-06-01", "2026-06-03"])
 
-    def test_is_weekend(self):
-        self.assertTrue(bar_provenance.is_weekend("2026-09-27"))     # Sunday
-        self.assertTrue(bar_provenance.is_weekend("2026-09-26"))     # Saturday
-        self.assertFalse(bar_provenance.is_weekend("2026-09-25"))    # Friday
 
 
 class _OhlcvDir(unittest.TestCase):
@@ -160,7 +156,7 @@ class TestGapAwareTrueRange(_OhlcvDir):
         self.assertAlmostEqual(d["stop"], 150.0 - 2.5 * 2.0)
 
 
-class TestWriterSkipsWeekends(_OhlcvDir):
+class TestWriterSkipsNonSessions(_OhlcvDir):
     def setUp(self):
         super().setUp()
         self._orig = powergauge.OHLCV_DIR
@@ -176,6 +172,10 @@ class TestWriterSkipsWeekends(_OhlcvDir):
 
     def test_weekend_is_not_appended(self):
         self.assertNotIn("2026-09-27", self._append("2026-09-27"))   # Sunday
+
+    def test_holiday_is_not_appended(self):
+        self.assertNotIn("2026-12-25", self._append("2026-12-25"))   # Friday, NYSE closed
+        self.assertNotIn("2026-11-26", self._append("2026-11-26"))   # Thanksgiving
 
     def test_weekday_still_appended(self):
         self.assertTrue(self._append("2026-09-28")["2026-09-28"].get("provisional"))  # Monday
@@ -223,7 +223,8 @@ class TestPruneScript(unittest.TestCase):
         self.data = self._tmp.name
         os.makedirs(os.path.join(self.data, "Symbol_full"))
         self.path = os.path.join(self.data, "Symbol_full", "SYM_daily.json")
-        ts = {"2026-09-25": _real(10), "2026-09-26": _ph(10), "2026-09-28": _ph(11)}
+        ts = {"2026-09-25": _real(10), "2026-09-26": _ph(10), "2026-09-28": _ph(11),
+              "2026-12-25": _ph(12)}
         with open(self.path, "w", encoding="utf-8") as f:
             json.dump({"Meta Data": {}, "Time Series (Daily)": ts}, f)
 
@@ -234,15 +235,16 @@ class TestPruneScript(unittest.TestCase):
     def test_dry_run_writes_nothing(self):
         with mock.patch.object(prune, "_out"):
             r = prune.run(self.data, apply=False)
-        self.assertEqual((r["removed"], r["weekday_left"]), (1, 1))
+        self.assertEqual((r["removed"], r["session_left"]), (2, 1))
         self.assertIn("2026-09-26", self._ts())
         self.assertFalse(os.path.exists(os.path.join(self.data, "Backup")))
 
-    def test_apply_backs_up_then_removes_weekend_only(self):
+    def test_apply_backs_up_then_removes_non_sessions_only(self):
         with mock.patch.object(prune, "_out"):
             r = prune.run(self.data, apply=True)
         ts = self._ts()
         self.assertNotIn("2026-09-26", ts)               # Saturday placeholder gone
+        self.assertNotIn("2026-12-25", ts)               # holiday placeholder gone
         self.assertIn("2026-09-28", ts)                  # weekday placeholder kept for repair
         with open(os.path.join(r["backup_dir"], "SYM_daily.json"), encoding="utf-8") as f:
             self.assertIn("2026-09-26", json.load(f)["Time Series (Daily)"])

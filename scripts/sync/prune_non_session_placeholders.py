@@ -1,21 +1,22 @@
 """
-One-off cleanup: delete weekend-dated placeholder bars from Data/Symbol_full/*_daily.json.
+Cleanup: delete placeholder bars dated on a non-session day (a weekend or an NYSE holiday)
+from Data/Symbol_full/*_daily.json.
 
-A placeholder (bar_provenance.is_provisional) dated Saturday/Sunday is never a session, so
-the RapidAPI repair can never replace it. Until now powergauge wrote one for every weekend
-run, and they sat in the series as flat zero-volume bars shrinking ATR. The writer now skips
-weekends and the merge settles in-window placeholders, so this only clears the backlog.
+A placeholder (bar_provenance.is_provisional) on a day NYSE doesn't trade can never be replaced
+by the RapidAPI repair, which only settles it once a fetch spans its date. powergauge used to
+write one on every weekend run (fixed 2026-10) and on holidays (fixed 2026-12: the 12-25 run
+wrote one into 538 files). The writer now skips non-sessions, so this only clears a backlog.
 
 Weekday placeholders are NOT touched here: their close is real, and the next compact
 RapidAPI fetch (rapidapi.py, nightly) replaces each with the settled bar. The report counts
 them so you can see what is left for that pass.
 
 Dry run by default. --apply first copies every file it will change into
-Data/Backup/<timestamp>_weekend_placeholders/Symbol_full/, then rewrites it atomically.
+Data/Backup/<timestamp>_non_session_placeholders/Symbol_full/, then rewrites it atomically.
 
 Usage:
-    python scripts/sync/prune_weekend_placeholders.py            # dry run
-    python scripts/sync/prune_weekend_placeholders.py --apply
+    python scripts/sync/prune_non_session_placeholders.py            # dry run
+    python scripts/sync/prune_non_session_placeholders.py --apply
 """
 import argparse
 import datetime
@@ -28,7 +29,8 @@ import sys
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, BASE_DIR)
 
-from bar_provenance import is_provisional, is_weekend
+from aether.market_calendar import is_session
+from bar_provenance import is_provisional
 
 
 def _out(line: str = "") -> None:
@@ -36,18 +38,22 @@ def _out(line: str = "") -> None:
     sys.stdout.write(line + "\n")
 
 
-def weekend_placeholders(ts: dict) -> list[str]:
-    return sorted(d for d, bar in ts.items() if is_provisional(bar) and is_weekend(d))
+def _non_session(day: str) -> bool:
+    return not is_session(datetime.date.fromisoformat(day))
+
+
+def non_session_placeholders(ts: dict) -> list[str]:
+    return sorted(d for d, bar in ts.items() if is_provisional(bar) and _non_session(d))
 
 
 def prune_file(path: str, backup_dir: str | None) -> tuple[int, int]:
-    """(weekend placeholders removed-or-found, weekday placeholders left). Writes only when
+    """(non-session placeholders removed-or-found, session placeholders left). Writes only when
     backup_dir is given, after copying the original there."""
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
     ts = data.get("Time Series (Daily)") or {}
-    drop = weekend_placeholders(ts)
-    weekday_left = sum(1 for d, bar in ts.items() if is_provisional(bar) and not is_weekend(d))
+    drop = non_session_placeholders(ts)
+    session_left = sum(1 for d, bar in ts.items() if is_provisional(bar) and not _non_session(d))
     if drop and backup_dir:
         shutil.copy2(path, os.path.join(backup_dir, os.path.basename(path)))
         for d in drop:
@@ -58,7 +64,7 @@ def prune_file(path: str, backup_dir: str | None) -> tuple[int, int]:
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f)
         os.replace(tmp, path)
-    return len(drop), weekday_left
+    return len(drop), session_left
 
 
 def run(data_dir: str, apply: bool) -> dict:
@@ -66,9 +72,9 @@ def run(data_dir: str, apply: bool) -> dict:
     backup_dir = None
     if apply:
         stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-        backup_dir = os.path.join(data_dir, "Backup", f"{stamp}_weekend_placeholders", "Symbol_full")
+        backup_dir = os.path.join(data_dir, "Backup", f"{stamp}_non_session_placeholders", "Symbol_full")
         os.makedirs(backup_dir, exist_ok=True)
-    removed = weekday = changed = 0
+    removed = session = changed = 0
     errors = []
     for path in files:
         try:
@@ -77,21 +83,21 @@ def run(data_dir: str, apply: bool) -> dict:
             errors.append(f"{os.path.basename(path)}: {type(e).__name__}: {e}")
             continue
         removed += n
-        weekday += left
+        session += left
         changed += bool(n)
     verb = "removed" if apply else "would remove"
-    _out(f"\n{len(files)} files: {verb} {removed} weekend placeholder bars from {changed} files")
-    _out(f"weekday placeholders left for the nightly RapidAPI compact fetch: {weekday}")
+    _out(f"\n{len(files)} files: {verb} {removed} non-session placeholder bars from {changed} files")
+    _out(f"session placeholders left for the nightly RapidAPI compact fetch: {session}")
     if backup_dir:
         _out(f"originals backed up to {backup_dir}")
     for e in errors:
         _out(f"  ERROR {e}")
     return {"files": len(files), "removed": removed, "changed_files": changed,
-            "weekday_left": weekday, "backup_dir": backup_dir, "errors": errors}
+            "session_left": session, "backup_dir": backup_dir, "errors": errors}
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(description="Delete weekend-dated OHLCV placeholder bars")
+    ap = argparse.ArgumentParser(description="Delete OHLCV placeholder bars dated on non-session days")
     ap.add_argument("--data-dir", default=os.path.join(BASE_DIR, "Data"))
     ap.add_argument("--apply", action="store_true", help="write changes (after backing up)")
     a = ap.parse_args()

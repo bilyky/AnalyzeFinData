@@ -9,7 +9,6 @@ Provenance model for a bar in Data/Symbol_full/{sym}_daily.json:
     Written by powergauge._append_ohlcv_entry; repaired by the RapidAPI recovery pass.
   - not provisional — real bar (volume > 0), trusted and usable by volume/range consumers.
 """
-import datetime
 
 
 def is_provisional(bar: dict) -> bool:
@@ -37,8 +36,3 @@ def real_dates(ts: dict) -> list[str]:
     zero-volume bar that shrinks true range, so it must never enter those calculations.
     """
     return sorted(d for d, bar in ts.items() if not is_provisional(bar))
-
-
-def is_weekend(date_str: str) -> bool:
-    """True for a Saturday/Sunday 'YYYY-MM-DD' — never a US equity session."""
-    return datetime.date.fromisoformat(date_str).weekday() >= 5
